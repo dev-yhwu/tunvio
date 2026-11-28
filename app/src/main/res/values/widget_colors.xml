@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#FF151217</color>
+    <color name="widget_surface_top">#FF30202A</color>
+    <color name="widget_surface_variant">#FF2A2029</color>
+    <color name="widget_obsidian_surface">#FF0F0E13</color>
+    <color name="widget_obsidian_surface_top">#FF27212D</color>
+    <color name="widget_on_surface">#FFF9F2F4</color>
+    <color name="widget_on_surface_variant">#FFC8B5BE</color>
+    <color name="widget_icon_tint">#FFFFF8F5</color>
+    <color name="widget_primary">#FFFFA99D</color>
+    <color name="widget_primary_deep">#FFE67E7E</color>
+    <color name="widget_primary_top">#FFFFC5B2</color>
+    <color name="widget_on_primary">#FF32151C</color>
+    <color name="widget_accent">#FFFFD09F</color>
+    <color name="widget_control_surface">#332B3038</color>
+    <color name="widget_control_stroke">#42FFFFFF</color>
+    <color name="widget_hairline">#33FFFFFF</color>
+    <color name="widget_track">#42FFFFFF</color>
+    <color name="widget_eq_bar">#FFFFD4C7</color>
+</resources>

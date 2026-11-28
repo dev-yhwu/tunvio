@@ -1,0 +1,22 @@
+{
+  "_readme": "DEVELOPER FILE - this is the ONLY file you need to edit to update the website's Donation Board. Add one { \"name\": \"...\", \"amount\": 0 } object per donation inside the \"donors\" list (comma between entries, no comma after the last one). Save, deploy/refresh and the board updates. Optional per-entry keys: \"message\" (short note shown under the name) and \"date\" (any text, e.g. \"2026-11-20\"). Top-level options: \"currency\" = symbol shown before amounts, \"sort\" = \"amount\" (highest first) or \"latest\" (newest entries at the top = bottom of this file first), \"showTop\" = how many rows to show before the 'Show all' button. Keys starting with an underscore are ignored.",
+  "currency": "₹",
+  "sort": "amount",
+  "showTop": 10,
+  "donors": [
+    { "name": "Krazy Yashveer", "amount": 167, "message": "these guys are genuinely so tuff. If you a gal marry em or something <3", "date": "2026-11-23"},
+    { "name": "Aveeka Prasad", "amount": 100, "message": "Good app", "date": "2026-11-20" },
+    { "name": "Abhinav Kumar", "amount": 50, "message": "Keep it going", "date": "2026-11-20" },
+    { "name": "Hauser", "amount": 20, "message": "Hii lol", "date": "2026-11-24" },
+    { "name": "Abhijit Mohapatra", "amount": 6.9, "message": "Great App", "date": "2026-11-24" },
+    { "name": "Shreyash Kulkarni", "amount": 6.9, "message": "Encorins bhai love u [gilli puchi]", "date": "2026-11-21" },
+    { "name": "Aniruddh", "amount": 6.5, "message": "nice app", "date": "2026-11-20" },
+    { "name": "Hitansh Garg", "amount": 6, "message": "Toji on top", "date": "2026-11-20" },
+    { "name": "Piku", "amount": 5, "message": "Ggs", "date": "2026-11-21" },
+    { "name": "Anjan Puri", "amount": 5, "message":"Great App", "date":"2026-11-20"},
+    { "name": "Maaz Qamar", "amount": 5, "message": "Heheh", "date": "2026-11-20" },
+    { "name": "Vansh Sahu", "amount": 2, "message": "Yippie", "date": "2026-11-20" },
+    { "name": "Shreyash Kulkarni", "amount": 1, "message": "Wow", "date": "2026-11-21" }
+
+  ]
+}

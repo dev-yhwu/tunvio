@@ -1,0 +1,125 @@
+# Built application files
+*.apk
+*.aar
+*.ap_
+*.aab
+copy
+
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java and Python compiled files
+*.class
+__pycache__/
+*.pyc
+
+# Generated build files
+build/
+**/build/
+.gradle/
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration file (contains SDK location, private tokens)
+local.properties
+
+# Log files
+*.log
+
+# Keystore files
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# OS & Tooling
+.DS_Store
+Thumbs.db
+.acside/
+.codex/
+.codex*
+*.codex
+*.codex*
+*.pid
+*.exe
+*.raw
+*.obj
+jam-ref
+ref
+katmusic-diag*
+# Credentials & Environment
+Screenshot/release.jks
+keystore_credentials.txt
+.env
+.wrangler/
+.gradle_home/
+# Bundled provider modules (.lwp packages)
+app/src/main/assets/modules/
+*.lwp
+tools/*
+!tools/generate_native_secrets.py
+provider.js
+# Single raw provider source at repo base only (plaintext JSON, encrypted at build)
+provider.json
+# Local Kotlin daemon state
+.kotlin/
+# Native generated secrets (CI only, never commit)
+app/src/main/cpp/SecretsBridge_generated.h
+
+
+# Addon service & credentials (never commit)
+*.zip
+credentials_backup*
+
+# Isolated git worktrees (never commit their contents)
+.worktrees/
+website/.next
+website/node_modules
+
+
+# Superpowers artifacts and documentation
+docs/superpowers/
+.superpowers/
+
+# Reference screenshots
+reference screenshot/
+
+# Reference trees and local scratch
+legacy-katmusic/
+*.har
+run_log*.txt
+build_log.txt
+/builds/
+
+# Local scratch: extracted AARs, adb screenshots, chat exports
+.glance_core/
+.glance_temp/
+Android-16.0*.png
+
+# Release signing config (never commit)
+keystore.properties
+
+# Website dependencies
+website/node_modules/
+website/.next/
+website/.env.local
+
+# Desktop (Flutter) build output and local secrets
+desktop/build/
+.env
+
+# Packaged desktop artifacts and the local source archive are build output.
+dist/
+katmusic-source.zip
+
+# iOS (deferred; kept locally, not part of the current KMP delivery)
+iosApp/
+shared/src/iosMain/
+.github/workflows/ios.yml
