@@ -1,3 +1,14 @@
+# Tunvio
+
+**Tunvio is a modified derivative of [KatMusic](https://github.com/Arct-Development/KatMusic) by [Arct Development](https://github.com/Arct-Development).**
+
+Tunvio is developed by **yhwu dev (Anmol)** and is based on the KatMusic source code, used under the GNU General Public License v3.0. This repository contains Tunvio's modifications; the original, unmodified project lives at https://github.com/Arct-Development/KatMusic — all credit for the original work belongs to Arct Development and the KatMusic contributors.
+
+- License: [GPL-3.0](LICENSE) — the same license as KatMusic. The full corresponding source code for every Tunvio release is published in this repository.
+- Original copyright and license notices from KatMusic are preserved throughout the source tree.
+
+---
+
 <div align="center">
 
 <img src="katmusic_logo.png" width="144" alt="KatMusic logo">
