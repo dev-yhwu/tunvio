@@ -72,7 +72,7 @@ fun TunvioTheme(
             customFont = themeState.useCustomFont,
             boldFont = themeState.useBoldFont,
         ),
-        shapes = KatMusicShapes,
+        shapes = TunvioShapes,
     ) {
         Surface(
             modifier = Modifier.fillMaxSize(),

@@ -346,8 +346,8 @@ fun FeedScreen(
                 .adaptiveContentWidth(maxWidth = 920.dp),
         ) {
             ScreenHeader(
-                title = "For you",
-                subtitle = "Your daily soundtrack",
+                title = greeting,
+                subtitle = "Your vibe, today",
                 containerColor = if (isPodcastsActive) Color.Transparent else Color.Unspecified,
                 actions = {
                     HeaderActionIcon(Icons.Filled.Group, "Listen Together", onOpenListenTogether)
@@ -462,33 +462,24 @@ fun FeedScreen(
                 ) {
                     if (showSynthetic && isSectionVisible(HomeSection.HERO)) {
                     item(key = "hero") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 18.dp)
-                                    .padding(top = 2.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = greeting,
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontSize = 24.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.3).sp,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            // Tunvio greeting home: vibe chips first, then big
+                            // artwork cards, then the one-tap Quick Picks grid.
+                            // The greeting itself now lives in the ScreenHeader.
+                            TunvioVibeChips()
+                            if (state.feedData.jumpBackIn.size >= 2) {
+                                TunvioBigCardsRow(
+                                    tracks = state.feedData.jumpBackIn,
+                                    onPlayAt = { index ->
+                                        viewModel.playRecentQueue(state.feedData.jumpBackIn, index)
+                                    },
                                 )
-                                if (formattedDate.isNotBlank()) {
-                                    Text(
-                                        text = formattedDate,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                    )
-                                }
+                            }
+                            if (state.feedData.quickPicks.size >= 2) {
+                                TunvioQuickPicksGrid(
+                                    tracks = state.feedData.quickPicks.take(6),
+                                    onPlay = { track -> viewModel.playTrack(track, "Quick picks") },
+                                )
                             }
                             InfiniteRadioHero(
                                 quickPicks = state.feedData.quickPicks,
@@ -3361,3 +3352,170 @@ private fun FeedEmptyState(
 
 @dagger.hilt.android.lifecycle.HiltViewModel
 class ArtistAlbumNavBridgeFeed @javax.inject.Inject constructor(val navigator: ArtistAlbumNavigator) : androidx.lifecycle.ViewModel()
+
+// ── Tunvio greeting-home components (UI pass 1) ─────────────────────────────
+// Presentation only: they render existing feed data through the callbacks
+// the caller passes in; no new data flow, no effects over scrolling lists.
+
+@Composable
+private fun TunvioVibeChips() {
+    val haptics = LocalHapticFeedback.current
+    var selected by remember { mutableStateOf(0) }
+    val chips = listOf("For you", "Nepali", "Chill", "Focus")
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(chips.size) { index ->
+            val isSelected = index == selected
+            Surface(
+                shape = RoundedCornerShape(percent = 50),
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                modifier = Modifier.clickable {
+                    selected = index
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                },
+            ) {
+                Text(
+                    text = chips[index],
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TunvioBigCardsRow(
+    tracks: List<app.tunvio.data.model.RecentTrack>,
+    onPlayAt: (Int) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Jump back in",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 18.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            itemsIndexed(tracks) { index, track ->
+                Column(
+                    modifier = Modifier
+                        .width(168.dp)
+                        .clickable { onPlayAt(index) },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ArtworkImage(
+                        name = track.name,
+                        artist = track.artist.displayName,
+                        embeddedUrl = track.artworkUrl,
+                        fallbackIcon = Icons.Filled.Album,
+                        modifier = Modifier
+                            .size(168.dp)
+                            .clip(RoundedCornerShape(20.dp)),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = track.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = track.artist.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TunvioQuickPicksGrid(
+    tracks: List<app.tunvio.data.music.YouTubeMusicTrack>,
+    onPlay: (app.tunvio.data.music.YouTubeMusicTrack) -> Unit,
+) {
+    Column(
+        modifier = Modifier.padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Quick picks",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        tracks.chunked(2).forEach { rowTracks ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowTracks.forEach { track ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onPlay(track) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            ArtworkImage(
+                                name = track.title,
+                                artist = track.artist,
+                                embeddedUrl = track.artworkUrl,
+                                fallbackIcon = Icons.Filled.MusicNote,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = track.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = track.artist,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (rowTracks.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}

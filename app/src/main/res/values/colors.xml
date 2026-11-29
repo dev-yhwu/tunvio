@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- hsl(0, 5%, 6%): the same formula PaletteBuilder uses for the md
-         background token, evaluated at the default hue so the splash screen
-         never flashes a mismatched color. -->
-    <color name="splash_background">#FF100F0F</color>
+    <!-- Tunvio deep navy: matches the TunvioTheme dark background
+         (PaletteBuilder.buildTunvioDarkScheme) so the system splash never
+         flashes a mismatched colour before Compose draws. -->
+    <color name="splash_background">#FF0B0A18</color>
 
-    <!-- Adaptive-icon background: the logo sits on solid black. -->
-    <color name="ic_launcher_background">#FF000000</color>
+    <!-- Adaptive-icon background: the Tunvio wave tile's own navy, so the
+         icon field is seamless edge to edge. -->
+    <color name="ic_launcher_background">#FF161233</color>
 </resources>

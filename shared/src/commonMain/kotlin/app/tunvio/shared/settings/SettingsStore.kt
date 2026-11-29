@@ -29,12 +29,12 @@ data class AppSettings(
  */
 fun AppSettings.toThemeUiState(): ThemeUiState {
     val darkScheme = when {
-        signatureTheme -> PaletteBuilder.buildKatMusicDarkScheme(amoled, liquidGlass)
+        signatureTheme -> PaletteBuilder.buildTunvioDarkScheme(amoled, liquidGlass)
         accentMode == AccentMode.MONOCHROME -> PaletteBuilder.buildMonochromeDarkScheme(amoled, liquidGlass)
         else -> PaletteBuilder.buildDarkScheme(accentColorHex, amoled, liquidGlass)
     }
     val lightScheme = when {
-        signatureTheme -> PaletteBuilder.buildKatMusicLightScheme(liquidGlass)
+        signatureTheme -> PaletteBuilder.buildTunvioLightScheme(liquidGlass)
         accentMode == AccentMode.MONOCHROME -> PaletteBuilder.buildMonochromeLightScheme(liquidGlass)
         else -> PaletteBuilder.buildLightScheme(accentColorHex, liquidGlass)
     }

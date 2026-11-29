@@ -15,8 +15,8 @@ import javax.inject.Singleton
 
 data class ThemePrefs(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val accentColor: String = "#C9FB00",
-    val accentLight: String = "#E0FE5B",
+    val accentColor: String = "#4CC9F0",
+    val accentLight: String = "#0284C7",
     val accentMode: AccentMode = AccentMode.MANUAL,
     val amoled: Boolean = false,
     /** iOS-style liquid-glass materials. Enabled by default. */
@@ -50,8 +50,8 @@ class ThemePreferences @Inject constructor(
         .map { p ->
             ThemePrefs(
                 themeMode = ThemeMode.fromStorage(p.readSafely(Keys.THEME_MODE)),
-                accentColor = p.readSafely(Keys.ACCENT_COLOR) ?: "#C9FB00",
-                accentLight = p.readSafely(Keys.ACCENT_LIGHT) ?: "#E0FE5B",
+                accentColor = p.readSafely(Keys.ACCENT_COLOR) ?: "#4CC9F0",
+                accentLight = p.readSafely(Keys.ACCENT_LIGHT) ?: "#0284C7",
                 accentMode = AccentMode.fromStorage(p.readSafely(Keys.ACCENT_MODE)),
                 amoled = p.readSafely(Keys.AMOLED) ?: false,
                 liquidGlass = p.readSafely(Keys.LIQUID_GLASS) ?: true,
@@ -103,8 +103,8 @@ class ThemePreferences @Inject constructor(
         dataStore.edit {
             it[Keys.TUNVIO_THEME] = enabled
             if (enabled) {
-                it[Keys.ACCENT_COLOR] = "#C9FB00"
-                it[Keys.ACCENT_LIGHT] = "#C9FB00"
+                it[Keys.ACCENT_COLOR] = "#4CC9F0"
+                it[Keys.ACCENT_LIGHT] = "#0284C7"
                 it[Keys.ACCENT_MODE] = AccentMode.MANUAL.storageValue
             }
         }

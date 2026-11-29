@@ -55,8 +55,8 @@ class CommunityPlaylistTintTest {
         val brightestTint = (0 until 360).map { Color.hsl(it.toFloat(), 0.45f, 0.16f) }
             .maxBy { it.luminance() }
         val schemes = listOf(
-            PaletteBuilder.buildKatMusicDarkScheme(amoled = false),
-            PaletteBuilder.buildKatMusicDarkScheme(amoled = true),
+            PaletteBuilder.buildTunvioDarkScheme(amoled = false),
+            PaletteBuilder.buildTunvioDarkScheme(amoled = true),
             PaletteBuilder.buildMonochromeDarkScheme(amoled = false),
             PaletteBuilder.buildMonochromeDarkScheme(amoled = true),
         ) + listOf("#FF0000", "#FFFF00", "#00FF00", "#00FFFF", "#0000FF", "#FF00FF")

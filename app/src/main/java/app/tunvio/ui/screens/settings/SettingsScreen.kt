@@ -256,12 +256,12 @@ import kotlin.math.roundToLong
 
 private data class AccentPreset(val name: String, val hex: String)
 private val ACCENT_PRESETS = listOf(
-    AccentPreset("Crimson", "#E03030"),
-    AccentPreset("Violet", "#7C4DFF"),
-    AccentPreset("Ocean", "#2196C6"),
-    AccentPreset("Sage", "#6B9E6B"),
-    AccentPreset("Amber", "#E0A030"),
-    AccentPreset("Rose", "#E0507A"),
+    AccentPreset("Tunvio Wave", "#4CC9F0"),
+    AccentPreset("Tunvio Violet", "#8B5CF6"),
+    AccentPreset("Lagoon", "#2DD4BF"),
+    AccentPreset("Orchid", "#C084FC"),
+    AccentPreset("Sunset", "#FB923C"),
+    AccentPreset("Rose", "#F472B6"),
 )
 
 data class ToggleDetailInfo(

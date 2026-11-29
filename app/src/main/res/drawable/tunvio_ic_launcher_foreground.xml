@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original Tunvio launcher foreground: five wave bars (cyan to violet,
+     middle tallest) on the deep-navy Tunvio tile. Matches the brand mark
+     Anmol picked on 29 Nov 2026. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF161233"
+        android:pathData="M37,27 h34 a10,10 0 0 1 10,10 v34 a10,10 0 0 1 -10,10 h-34 a10,10 0 0 1 -10,-10 v-34 a10,10 0 0 1 10,-10 z" />
+    <path android:fillColor="#FF14D8C4" android:pathData="M35.6,55.0 a2.6,2.6 0 0 1 5.1,0 v12.0 a2.6,2.6 0 0 1 -5.1,0 z" />
+    <path android:fillColor="#FF22AEEB" android:pathData="M43.5,48.2 a2.6,2.6 0 0 1 5.1,0 v18.8 a2.6,2.6 0 0 1 -5.1,0 z" />
+    <path android:fillColor="#FF5B5BF0" android:pathData="M51.4,41.0 a2.6,2.6 0 0 1 5.1,0 v26.0 a2.6,2.6 0 0 1 -5.1,0 z" />
+    <path android:fillColor="#FF7B3FF2" android:pathData="M59.3,48.2 a2.6,2.6 0 0 1 5.1,0 v18.8 a2.6,2.6 0 0 1 -5.1,0 z" />
+    <path android:fillColor="#FF8B2FF0" android:pathData="M67.2,55.0 a2.6,2.6 0 0 1 5.1,0 v12.0 a2.6,2.6 0 0 1 -5.1,0 z" />
+</vector>

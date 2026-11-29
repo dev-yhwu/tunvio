@@ -189,8 +189,8 @@ class ThemeRepository @Inject constructor(
         val nowPlayingActive = misc.dynamicNowPlayingEnabled && nowPlaying != null && !isKatMusic
         val (darkScheme, lightScheme) = when {
             isKatMusic -> {
-                val dark = PaletteBuilder.buildKatMusicDarkScheme(isAmoled, isGlass)
-                val light = PaletteBuilder.buildKatMusicLightScheme(isGlass)
+                val dark = PaletteBuilder.buildTunvioDarkScheme(isAmoled, isGlass)
+                val light = PaletteBuilder.buildTunvioLightScheme(isGlass)
                 dark to light
             }
             nowPlayingActive -> {
@@ -227,7 +227,7 @@ class ThemeRepository @Inject constructor(
             colorScheme = darkScheme,
             amoled = isAmoled,
             mode = prefs.accentMode,
-            accentColorHex = if (isKatMusic) "#C9FB00" else prefs.accentColor,
+            accentColorHex = if (isKatMusic) "#4CC9F0" else prefs.accentColor,
             useCustomFont = misc.useCustomFont,
             useBoldFont = misc.useBoldFont,
             liquidGlass = isGlass,
@@ -240,13 +240,13 @@ class ThemeRepository @Inject constructor(
         applicationScope,
         SharingStarted.Eagerly,
         ThemeUiState(
-            darkColorScheme = PaletteBuilder.buildDarkScheme("#E03030", false, true),
-            lightColorScheme = PaletteBuilder.buildLightScheme("#E03030", true),
+            darkColorScheme = PaletteBuilder.buildDarkScheme("#4CC9F0", false, true),
+            lightColorScheme = PaletteBuilder.buildLightScheme("#4CC9F0", true),
             themeMode = ThemeMode.SYSTEM,
-            colorScheme = PaletteBuilder.buildDarkScheme("#E03030", false, true),
+            colorScheme = PaletteBuilder.buildDarkScheme("#4CC9F0", false, true),
             amoled = false,
             mode = AccentMode.MANUAL,
-            accentColorHex = "#E03030",
+            accentColorHex = "#4CC9F0",
             useCustomFont = true,
             useBoldFont = false,
             liquidGlass = true,

@@ -1213,7 +1213,9 @@ private fun MiniPlayer(
     )
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val isTablet = isTabletOrWideScreen()
-    val shape = if (edgeToEdge && !isTablet) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(100)
+    // Tunvio floating card language: a 28dp rounded card floating over the
+    // nav (the edge-to-edge sheet variant keeps its top-rounded sheet shape).
+    val shape = if (edgeToEdge && !isTablet) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(28.dp)
     val positionedModifier = when {
         compactBottomRow -> {
             // SimpMusic layout: when the tab capsule folds to 48dp, the mini-player
@@ -1411,8 +1413,13 @@ private fun MiniPlayer(
             } else 0f
 
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                // Tunvio floating glass card: translucent surface + hairline
+                // border, 28dp corners, floating above the bottom nav (the
+                // caller's positionedModifier supplies the margins). No blur
+                // here — translucency only, so scrolling lists stay cheap.
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                 tonalElevation = 3.dp,
                 shadowElevation = 6.dp,
                 modifier = Modifier
@@ -2436,7 +2443,13 @@ private fun FullPlayer(
         LocalIsDarkTheme provides true,
     ) {
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        // Tunvio player identity: the whole screen is tinted by the playing
+        // song's artwork palette (ambientDeep, extracted once per track via
+        // Palette above and animated on change), deepened toward near-black
+        // so text and controls stay readable. The fluid artwork background
+        // still renders over this; this colour is what shows everywhere it
+        // does not cover, so the player never falls back to a plain surface.
+        color = androidx.compose.ui.graphics.lerp(Color(0xFF070613), ambientDeep, 0.38f),
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {

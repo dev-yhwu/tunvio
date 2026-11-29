@@ -35,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** Shared editorial masthead used across KatMusic destinations. */
+/** Shared editorial masthead used across Tunvio destinations. */
 @Composable
 fun ScreenHeader(
     title: String,
@@ -53,7 +53,7 @@ fun ScreenHeader(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             )
             .padding(horizontal = 20.dp)
-            .padding(top = 14.dp, bottom = 8.dp),
+            .padding(top = 18.dp, bottom = 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -75,7 +75,7 @@ fun ScreenHeader(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     title,
-                    style = if (onBack != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                    style = if (onBack != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -85,7 +85,7 @@ fun ScreenHeader(
                 if (!subtitle.isNullOrBlank()) {
                     Text(
                         subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -93,12 +93,17 @@ fun ScreenHeader(
                 } else {
                     androidx.compose.foundation.layout.Box(
                         Modifier
-                            .padding(top = 3.dp)
-                            .width(30.dp)
-                            .height(3.dp)
+                            .padding(top = 4.dp)
+                            .width(38.dp)
+                            .height(4.dp)
                             .background(
-                                MaterialTheme.colorScheme.primary,
-                                RoundedCornerShape(percent = 50),
+                                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.colorScheme.secondary,
+                                    ),
+                                ),
+                                shape = RoundedCornerShape(percent = 50),
                             ),
                     )
                 }

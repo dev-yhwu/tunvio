@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tunvio monochrome mark for themed icons: the five wave bars, single colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FF000000" android:pathData="M23.0,55.6 a4.2,4.2 0 0 1 8.4,0 v20.2 a4.2,4.2 0 0 1 -8.4,0 z M36.4,44.1 a4.2,4.2 0 0 1 8.4,0 v31.7 a4.2,4.2 0 0 1 -8.4,0 z M49.8,32.2 a4.2,4.2 0 0 1 8.4,0 v43.6 a4.2,4.2 0 0 1 -8.4,0 z M63.2,44.1 a4.2,4.2 0 0 1 8.4,0 v31.7 a4.2,4.2 0 0 1 -8.4,0 z M76.6,55.6 a4.2,4.2 0 0 1 8.4,0 v20.2 a4.2,4.2 0 0 1 -8.4,0 z" />
+</vector>

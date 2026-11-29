@@ -779,10 +779,12 @@ fun KatMusicNavHost(
 
 @Composable
 private fun LaunchGate(onAnimationFinished: () -> Unit) {
-    var videoFinished by remember { mutableStateOf(false) }
+    // Starts true: Tunvio shows its static lockup immediately instead of
+    // playing the upstream KatMusic brand-sting video first.
+    var videoFinished by remember { mutableStateOf(true) }
     var lockupStarted by remember { mutableStateOf(false) }
 
-    // The video's last frame is the centred emblem. Keep the static mark there
+    // The centred emblem is the Tunvio mark. Keep the static mark there
     // for a beat, then resolve it into the wordmark lockup instead of fading
     // the logo up from black.
     val haloAlpha by androidx.compose.animation.core.animateFloatAsState(
@@ -850,46 +852,14 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
     }
 
     Box(
-        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF0B0A18)),
         contentAlignment = Alignment.Center,
     ) {
-        if (!videoFinished) {
-            androidx.compose.ui.viewinterop.AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    android.widget.VideoView(context).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        setVideoURI(
-                            android.net.Uri.parse(
-                                "android.resource://${context.packageName}/${app.tunvio.R.raw.startup_logo}",
-                            ),
-                        )
-                        setOnPreparedListener { mediaPlayer ->
-                            mediaPlayer.isLooping = false
-                            // The clip is a brand sting, not a soundtrack.
-                            mediaPlayer.setVolume(0f, 0f)
-                            start()
-                        }
-                        setOnCompletionListener {
-                            // The final frame of the clip is the KatMusic emblem.
-                            // Swap to the matching static mark without any second
-                            // entrance animation, then animate that mark left.
-                            videoFinished = true
-                        }
-                        setOnErrorListener { _, what, extra ->
-                            android.util.Log.w(
-                                "TunvioSplash",
-                                "Logo animation playback failed (what=$what, extra=$extra)",
-                            )
-                            videoFinished = true
-                            true
-                        }
-                    }
-                },
-            )
-        }
+        // Tunvio startup: no brand-sting video (the upstream clip was the
+        // KatMusic emblem). The static Tunvio lockup below IS the splash —
+        // videoFinished starts true so the lockup animation runs immediately.
 
-        // A quiet blue bloom bridges the held frame and the static lockup.
+        // A quiet violet bloom bridges the held frame and the static lockup.
         Box(
             modifier = Modifier
                 .size(300.dp)
@@ -902,8 +872,8 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
                 .background(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
                         colors = listOf(
-                            androidx.compose.ui.graphics.Color(0x40168BFFL),
-                            androidx.compose.ui.graphics.Color(0x00168BFFL),
+                            androidx.compose.ui.graphics.Color(0x404CC9F0L),
+                            androidx.compose.ui.graphics.Color(0x004CC9F0L),
                         ),
                     ),
                     shape = androidx.compose.foundation.shape.CircleShape,
@@ -935,7 +905,7 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
                     horizontalAlignment = Alignment.Start,
                 ) {
                     Text(
-                        text = "Kat Music",
+                        text = "Tunvio",
                         color = androidx.compose.ui.graphics.Color.White,
                         style = MaterialTheme.typography.headlineLarge,
                         maxLines = 1,
@@ -948,7 +918,8 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
                                 brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
                                     colors = listOf(
                                         androidx.compose.ui.graphics.Color.Transparent,
-                                        androidx.compose.ui.graphics.Color(0xFF2F8CFF),
+                                        androidx.compose.ui.graphics.Color(0xFF4CC9F0),
+                                        androidx.compose.ui.graphics.Color(0xFF8B5CF6),
                                         androidx.compose.ui.graphics.Color.Transparent,
                                     ),
                                 ),
