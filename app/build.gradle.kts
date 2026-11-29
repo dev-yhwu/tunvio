@@ -64,8 +64,8 @@ android {
         applicationId = "app.tunvio"
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
-        versionCode = 101
-        versionName = "1.1.0"
+        versionCode = 102
+        versionName = "1.2.0"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
             ndk {
@@ -103,9 +103,24 @@ android {
         create("release_config") {
             val base64Key = resolveSecret("SIGNING_KEY")
             val storeFilePath = resolveSecret("RELEASE_STORE_FILE")
-            val storePasswordProp = resolveSecret("RELEASE_STORE_PASSWORD", "KEY_STORE_PASSWORD")
-            val keyAliasProp = resolveSecret("RELEASE_KEY_ALIAS", "ALIAS").ifBlank { "release_key" }
-            val keyPasswordProp = resolveSecret("RELEASE_KEY_PASSWORD", "KEY_PASSWORD").ifBlank { storePasswordProp }
+
+            // Tunvio's own release keystore lives OUTSIDE the repo, in the
+            // workspace keys/ folder (a sibling of the project root), so it
+            // is never committed. It is only a fallback for local builds:
+            // CI/env-provided secrets above always win. The password is read
+            // from the keys folder at build time — never hardcoded here.
+            val localKeysDir = rootProject.file("../keys")
+            val localKeystore = localKeysDir.resolve("tunvio-release.jks")
+            val localKeystorePassword = localKeysDir.resolve("keystore-password.txt")
+                .takeIf { it.isFile }?.readText()?.trim().orEmpty()
+
+            // gradle.properties ships an upstream placeholder
+            // RELEASE_STORE_FILE=release.keystore (a file developers were
+            // expected to drop in themselves). Only honour the configured
+            // path when that file actually exists; otherwise fall through
+            // to Tunvio's keystore instead of failing on a missing file.
+            val storeFileFromProps = storeFilePath.takeIf { it.isNotBlank() }
+                ?.let { file(it) }?.takeIf { it.isFile }
 
             val keystoreFile: File? = when {
                 base64Key.isNotBlank() -> {
@@ -119,9 +134,21 @@ android {
                         null
                     }
                 }
-                storeFilePath.isNotBlank() -> file(storeFilePath)
+                storeFileFromProps != null -> storeFileFromProps
+                localKeystore.isFile -> localKeystore
                 else -> null
             }
+            val usingLocalKeystore = keystoreFile == localKeystore
+
+            val storePasswordProp = resolveSecret("RELEASE_STORE_PASSWORD", "KEY_STORE_PASSWORD")
+                .ifBlank { localKeystorePassword }
+            // The placeholder alias in gradle.properties ("release_key") is
+            // not Tunvio's alias — when the local keystore is in use, its
+            // alias is "tunvio" unless one was explicitly provided.
+            val keyAliasProp = resolveSecret("RELEASE_KEY_ALIAS", "ALIAS")
+                .let { if (usingLocalKeystore && (it.isBlank() || it == "release_key")) "tunvio" else it }
+                .ifBlank { "release_key" }
+            val keyPasswordProp = resolveSecret("RELEASE_KEY_PASSWORD", "KEY_PASSWORD").ifBlank { storePasswordProp }
 
             if (keystoreFile != null && keystoreFile.exists() && storePasswordProp.isNotBlank()) {
                 storeFile = keystoreFile

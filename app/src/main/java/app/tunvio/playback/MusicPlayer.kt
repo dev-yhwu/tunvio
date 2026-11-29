@@ -8758,7 +8758,13 @@ class MusicPlayer @Inject constructor(
 
     fun restoreSessionIfNeeded(): Boolean {
         if (_state.value.current != null) return false
-        return restorePlaybackSession()
+        // Restore must never take startup down: any failure discards the
+        // saved session and falls back to an empty queue.
+        return runCatching { restorePlaybackSession() }.getOrElse { error ->
+            android.util.Log.e("MusicPlayer", "Playback restore failed", error)
+            runCatching { clearPersistedPlaybackSession() }
+            false
+        }
     }
 
     private fun restorePlaybackSession(): Boolean {
@@ -8769,22 +8775,48 @@ class MusicPlayer @Inject constructor(
             clearPersistedPlaybackSession()
             return false
         }
-        val restoredQueue = session.queue
-            .filter { it.title.isNotBlank() && it.artist.isNotBlank() }
-            .map {
-                val isLocal = it.playbackUrl?.let { url ->
-                    url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
-                } == true
-                if (isLocal) it else it.copy(playbackUrl = null, playbackMimeType = null)
+        // Rebuild the queue, dropping entries that can no longer play:
+        // blank placeholders, and local/downloaded tracks whose file has
+        // been deleted since the session was saved. Track where the saved
+        // current index lands in the filtered list — coercing the old
+        // index (the previous behaviour) silently pointed at the wrong
+        // song whenever an earlier entry was dropped.
+        var restoredIndex = -1
+        val restoredQueue = ArrayList<PlayableTrack>(session.queue.size)
+        session.queue.forEachIndexed { index, track ->
+            if (track.title.isBlank() || track.artist.isBlank()) return@forEachIndexed
+            val isLocal = track.playbackUrl?.let { url ->
+                url.startsWith("/") || url.startsWith("content://") || url.startsWith("file://")
+            } == true
+            if (isLocal && !localTrackStillExists(track.playbackUrl)) return@forEachIndexed
+            if (index == session.currentIndex) restoredIndex = restoredQueue.size
+            restoredQueue += if (isLocal) {
+                track
+            } else {
+                // Streaming URLs are signed and long dead by now; drop them
+                // so the track is re-resolved fresh when played.
+                track.copy(playbackUrl = null, playbackMimeType = null)
             }
+        }
         if (restoredQueue.isEmpty()) {
             clearPersistedPlaybackSession()
             return false
         }
-        val restoredIndex = session.currentIndex.coerceIn(restoredQueue.indices)
+        // If the saved current track itself is gone, land on the next
+        // surviving track at/after its old spot and start it from 0 —
+        // never seek the old position into a different song.
+        val currentSurvived = restoredIndex >= 0
+        if (!currentSurvived) {
+            restoredIndex = session.currentIndex.coerceIn(restoredQueue.indices)
+        }
+        val restoredPositionMs = if (currentSurvived) {
+            session.positionMs.coerceAtLeast(0)
+        } else {
+            0L
+        }
         discoverQueueActive = session.isEndlessQueue && session.sourceLabel == "Discover"
         radioQueueActive = session.isEndlessQueue && session.sourceLabel != "Discover"
-        val restoredDuration = session.durationMs.takeIf { it > 0L }
+        val restoredDuration = (session.durationMs.takeIf { it > 0L && currentSurvived })
             ?: restoredQueue[restoredIndex].durationMs
             ?: findKnownDuration(restoredQueue[restoredIndex])
             ?: 0L
@@ -8794,7 +8826,7 @@ class MusicPlayer @Inject constructor(
             currentIndex = restoredIndex,
             sourceLabel = session.sourceLabel,
             isEndlessQueue = session.isEndlessQueue,
-            positionMs = session.positionMs.coerceAtLeast(0),
+            positionMs = restoredPositionMs,
             durationMs = restoredDuration,
             shuffleEnabled = session.shuffleEnabled,
             repeatMode = session.repeatMode,
@@ -8805,8 +8837,28 @@ class MusicPlayer @Inject constructor(
         pendingRestoredSession = session.copy(
             queue = restoredQueue,
             currentIndex = restoredIndex,
+            positionMs = restoredPositionMs,
         )
         return true
+    }
+
+    /**
+     * Whether a persisted local track's file is still on disk. Only plain
+     * filesystem paths and file:// URIs are checked (a cheap stat);
+     * content:// URIs can't be verified without opening them, so they are
+     * kept and left to the player's play-time skip machinery. Any failure
+     * of the check itself keeps the track — a track is dropped only on a
+     * definite "file does not exist".
+     */
+    private fun localTrackStillExists(playbackUrl: String?): Boolean {
+        if (playbackUrl == null) return true
+        val path = when {
+            playbackUrl.startsWith("/") -> playbackUrl
+            playbackUrl.startsWith("file://") ->
+                runCatching { android.net.Uri.parse(playbackUrl).path }.getOrNull()
+            else -> return true
+        } ?: return true
+        return runCatching { java.io.File(path).exists() }.getOrDefault(true)
     }
 
     /**
@@ -8839,7 +8891,15 @@ class MusicPlayer @Inject constructor(
         }
         if (sourceQueue.isEmpty()) return
         val sourceIndex = snapshot.currentIndex.coerceIn(sourceQueue.indices)
-        val startIndex = (sourceIndex - RESTORED_PREVIOUS_TRACKS).coerceAtLeast(0)
+        // Persist the whole queue from the top whenever it fits the cap —
+        // a restart must bring back the queue the user actually had, not
+        // just the neighbourhood of the current track. The windowed slice
+        // survives only as the fallback for queues past the cap.
+        val startIndex = if (sourceQueue.size <= MAX_PERSISTED_QUEUE_SIZE) {
+            0
+        } else {
+            (sourceIndex - RESTORED_PREVIOUS_TRACKS).coerceAtLeast(0)
+        }
         val endIndex = minOf(sourceQueue.size, startIndex + MAX_PERSISTED_QUEUE_SIZE)
         val persistedQueue = sourceQueue.subList(startIndex, endIndex).map {
             val isLocal = it.playbackUrl?.let { url ->
@@ -9056,7 +9116,11 @@ class MusicPlayer @Inject constructor(
         const val RADIO_QUEUE_BATCH_SIZE = 35
         const val RADIO_QUEUE_REFILL_THRESHOLD = 14
         const val POSITION_PERSIST_INTERVAL_MS = 5_000L
-        const val MAX_PERSISTED_QUEUE_SIZE = 200
+        /** Tunvio v1.2.0: the FULL queue is persisted (up to this generous
+         *  cap) so a restart restores the queue exactly as left, not a
+         *  window around the current track. Only queues past the cap fall
+         *  back to the windowed slice below. */
+        const val MAX_PERSISTED_QUEUE_SIZE = 2000
         const val RESTORED_PREVIOUS_TRACKS = 50
         const val PLAYBACK_PREFERENCES_NAME = "katmusic_playback_session"
         const val PLAYBACK_SESSION_KEY = "active_session"
