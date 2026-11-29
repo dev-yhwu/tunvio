@@ -126,6 +126,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
@@ -252,6 +253,7 @@ import androidx.media3.common.Player
 import app.tunvio.data.generate.GeneratedTrack
 import app.tunvio.data.lyrics.LyricsRepository
 import app.tunvio.data.lyrics.LyricsResult
+import app.tunvio.data.naming.PlaylistNamer
 import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.playlist.SavedPlaylist
 import app.tunvio.data.playlist.LIKED_SONGS_MODE
@@ -771,6 +773,42 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private val _isSavingQueue = MutableStateFlow(false)
+    val isSavingQueue = _isSavingQueue.asStateFlow()
+
+    /**
+     * Save the whole playing queue as a new playlist, in queue order.
+     * One snapshot per tap: a fresh name from [PlaylistNamer] each time,
+     * so saving the same queue twice keeps two snapshots instead of
+     * silently overwriting the first. The in-flight flag stops a
+     * double-tap from saving the same queue twice. Tracks convert with
+     * the same [toGeneratedTrack] mapping as "add to playlist", so local
+     * files keep their on-disk path and streaming tracks keep their
+     * videoId. Empty queue toasts instead of creating an empty playlist.
+     */
+    fun saveQueueAsPlaylist() {
+        val queue = player.state.value.queue
+        if (queue.isEmpty()) {
+            viewModelScope.launch { _toastMessage.emit("Queue is empty") }
+            return
+        }
+        if (!_isSavingQueue.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                val tracks = queue.map { it.toGeneratedTrack() }
+                val title = PlaylistNamer.generateUniqueName(playlistRepository.titles())
+                playlistRepository.save(title, "Saved from your queue", "custom", tracks)
+                _toastMessage.emit("Saved as \"$title\"")
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (e: Exception) {
+                _toastMessage.emit("Couldn't save playlist. Try again.")
+            } finally {
+                _isSavingQueue.value = false
+            }
+        }
+    }
+
     fun toggleLiked(track: PlayableTrack) {
         viewModelScope.launch {
             // The like write reads Liked Songs, replaces its tracks, then
@@ -1090,6 +1128,7 @@ private fun ExpandedPlayer(
     val canvas by viewModel.canvasState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val likedTrackKeys by viewModel.likedTrackKeys.collectAsStateWithLifecycle()
+    val isSavingQueue by viewModel.isSavingQueue.collectAsStateWithLifecycle()
     val currentTrack = state.current
     // Normalized key: raw "title|artist".lowercase() would miss liked entries
     // whose spacing differs (e.g. trailing space from another source).
@@ -1124,6 +1163,8 @@ private fun ExpandedPlayer(
         onDragStatusChange = onDragStatusChange,
         onSelectLyricsProvider = viewModel::selectLyricsProvider,
         onTryAnotherLyricsSource = viewModel::tryAnotherLyricsSource,
+        onSaveQueue = viewModel::saveQueueAsPlaylist,
+        isSavingQueue = isSavingQueue,
     )
 }
 
@@ -2267,6 +2308,8 @@ private fun FullPlayer(
     onDragStatusChange: (Boolean) -> Unit = {},
     onSelectLyricsProvider: ((app.tunvio.data.local.LyricsProvider) -> Unit)? = null,
     onTryAnotherLyricsSource: (() -> Unit)? = null,
+    onSaveQueue: () -> Unit = {},
+    isSavingQueue: Boolean = false,
 ) {
     val track = state.current ?: return
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
@@ -2958,6 +3001,8 @@ private fun FullPlayer(
                                         .fillMaxSize()
                                         .adaptiveContentWidth(maxWidth = if (isTabletLandscape) 960.dp else 720.dp)
                                         .padding(horizontal = 12.dp),
+                                    onSaveQueue = onSaveQueue,
+                                    isSavingQueue = isSavingQueue,
                                 )
                             }
                         }
@@ -5473,7 +5518,13 @@ internal var isQueueLockedState by mutableStateOf(false)
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun QueuePanel(state: MusicPlayerState, player: MusicPlayer, modifier: Modifier = Modifier) {
+private fun QueuePanel(
+    state: MusicPlayerState,
+    player: MusicPlayer,
+    modifier: Modifier = Modifier,
+    onSaveQueue: () -> Unit = {},
+    isSavingQueue: Boolean = false,
+) {
     val isQueueLocked = isQueueLockedState
     val listState = rememberLazyListState()
     val haptics = LocalHapticFeedback.current
@@ -5554,6 +5605,24 @@ private fun QueuePanel(state: MusicPlayerState, player: MusicPlayer, modifier: M
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White.copy(alpha = 0.90f),
                     maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSaveQueue()
+                },
+                enabled = state.queue.isNotEmpty() && !isSavingQueue,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.14f)),
+            ) {
+                Icon(
+                    Icons.Filled.BookmarkAdd,
+                    "Save queue as playlist",
+                    tint = Color.White.copy(alpha = 0.90f),
                 )
             }
             Spacer(Modifier.width(8.dp))
