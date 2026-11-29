@@ -33,7 +33,7 @@ bool parseFormat(jint value, PcmFormat& format) noexcept {
 }  // namespace
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeCreate(
+Java_app_tunvio_playback_NativeAudioEngine_nativeCreate(
     JNIEnv*,
     jobject) {
     const auto pointer = reinterpret_cast<std::uintptr_t>(new (std::nothrow) AudioEngine());
@@ -41,7 +41,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeCreate(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeDestroy(
+Java_app_tunvio_playback_NativeAudioEngine_nativeDestroy(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -49,7 +49,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeDestroy(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStart(
+Java_app_tunvio_playback_NativeAudioEngine_nativeStart(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -66,7 +66,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStart(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStop(
+Java_app_tunvio_playback_NativeAudioEngine_nativeStop(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -74,7 +74,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStop(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeIsRunning(
+Java_app_tunvio_playback_NativeAudioEngine_nativeIsRunning(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -83,7 +83,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeIsRunning(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeFlushOutput(
+Java_app_tunvio_playback_NativeAudioEngine_nativeFlushOutput(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -91,7 +91,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeFlushOutput(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetPlaying(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetPlaying(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -102,7 +102,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetPlaying(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetOutputVolume(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetOutputVolume(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -113,7 +113,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetOutputVolume(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetStudioMasterClarity(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetStudioMasterClarity(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -124,7 +124,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetStudioMasterCl
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityWet(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetClarityWet(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -134,7 +134,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityWet(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityTrims(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetClarityTrims(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -151,7 +151,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityTrims(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityPreset(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetClarityPreset(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -161,7 +161,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityPreset(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityAtmosBypass(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetClarityAtmosBypass(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -171,7 +171,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetClarityAtmosBy
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetBitPerfect(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetBitPerfect(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -182,7 +182,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetBitPerfect(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeIsBitPerfect(
+Java_app_tunvio_playback_NativeAudioEngine_nativeIsBitPerfect(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -193,7 +193,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeIsBitPerfect(
 
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetEqualizer(
+Java_app_tunvio_playback_NativeAudioEngine_nativeSetEqualizer(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -212,7 +212,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeSetEqualizer(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeConfigureMediaProcessor(
+Java_app_tunvio_playback_NativeAudioEngine_nativeConfigureMediaProcessor(
     JNIEnv*,
     jobject,
     jlong handle,
@@ -233,7 +233,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeConfigureMediaPro
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeProcessMediaPcm(
+Java_app_tunvio_playback_NativeAudioEngine_nativeProcessMediaPcm(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -296,7 +296,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeProcessMediaPcm(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeFlushMediaProcessor(
+Java_app_tunvio_playback_NativeAudioEngine_nativeFlushMediaProcessor(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -334,7 +334,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeFlushMediaProcess
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeResetMediaProcessor(
+Java_app_tunvio_playback_NativeAudioEngine_nativeResetMediaProcessor(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -344,7 +344,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeResetMediaProcess
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeWritePcm(
+Java_app_tunvio_playback_NativeAudioEngine_nativeWritePcm(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -390,7 +390,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeWritePcm(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeWriteProcessedPcm(
+Java_app_tunvio_playback_NativeAudioEngine_nativeWriteProcessedPcm(
     JNIEnv* env,
     jobject,
     jlong handle,
@@ -432,7 +432,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeWriteProcessedPcm
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeFlushResampler(
+Java_app_tunvio_playback_NativeAudioEngine_nativeFlushResampler(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -440,7 +440,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeFlushResampler(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeOutputSampleRate(
+Java_app_tunvio_playback_NativeAudioEngine_nativeOutputSampleRate(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -449,7 +449,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeOutputSampleRate(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeBufferedFrames(
+Java_app_tunvio_playback_NativeAudioEngine_nativeBufferedFrames(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -458,7 +458,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeBufferedFrames(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeUnderrunCount(
+Java_app_tunvio_playback_NativeAudioEngine_nativeUnderrunCount(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -467,7 +467,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeUnderrunCount(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeRenderedFrames(
+Java_app_tunvio_playback_NativeAudioEngine_nativeRenderedFrames(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -476,7 +476,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeRenderedFrames(
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeRequestedSampleRate(
+Java_app_tunvio_playback_NativeAudioEngine_nativeRequestedSampleRate(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -485,7 +485,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeRequestedSampleRa
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStreamOpenCount(
+Java_app_tunvio_playback_NativeAudioEngine_nativeStreamOpenCount(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -494,7 +494,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStreamOpenCount(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStreamRestartCount(
+Java_app_tunvio_playback_NativeAudioEngine_nativeStreamRestartCount(
     JNIEnv*,
     jobject,
     jlong handle) {
@@ -503,7 +503,7 @@ Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeStreamRestartCoun
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_itzfallenme_katmusic_playback_NativeAudioEngine_nativeRateAdaptationCount(
+Java_app_tunvio_playback_NativeAudioEngine_nativeRateAdaptationCount(
     JNIEnv*,
     jobject,
     jlong handle) {

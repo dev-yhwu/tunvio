@@ -9,16 +9,16 @@
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 
 # JNI exports use the Kotlin class and method names verbatim.
--keep class com.itzfallenme.katmusic.playback.NativeAudioEngine { *; }
+-keep class app.tunvio.playback.NativeAudioEngine { *; }
 
 # kotlinx.serialization: keep generated serializers and Serializable models
--keepclassmembers class com.itzfallenme.katmusic.** {
+-keepclassmembers class app.tunvio.** {
     *** Companion;
 }
--keepclasseswithmembers class com.itzfallenme.katmusic.** {
+-keepclasseswithmembers class app.tunvio.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.itzfallenme.katmusic.**$$serializer { *; }
+-keep,includedescriptorclasses class app.tunvio.**$$serializer { *; }
 -keepclassmembers @kotlinx.serialization.Serializable class * {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
@@ -40,7 +40,7 @@
 -keep class * extends androidx.glance.appwidget.action.ActionCallback { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
--keep class com.itzfallenme.katmusic.widget.** { *; }
+-keep class app.tunvio.widget.** { *; }
 
 # NewPipe's YouTube extractor loads service implementations and its
 # JavaScript deobfuscation engine dynamically.
@@ -87,8 +87,8 @@
 # Keep all InnerTube Search, Browse, and Music JSON data models
 -keep @androidx.annotation.Keep class * { *; }
 -keepclassmembers @androidx.annotation.Keep class * { *; }
--keep class com.itzfallenme.katmusic.data.music.** { *; }
--keepclassmembers class com.itzfallenme.katmusic.data.music.** { *; }
--keep class com.itzfallenme.katmusic.data.podcast.** { *; }
--keepclassmembers class com.itzfallenme.katmusic.data.podcast.** { *; }
+-keep class app.tunvio.data.music.** { *; }
+-keepclassmembers class app.tunvio.data.music.** { *; }
+-keep class app.tunvio.data.podcast.** { *; }
+-keepclassmembers class app.tunvio.data.podcast.** { *; }
 

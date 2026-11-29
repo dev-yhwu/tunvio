@@ -12,7 +12,7 @@ plugins {
 }
 
 android {
-    namespace = "com.itzfallenme.katmusic"
+    namespace = "app.tunvio"
     // Compose 1.12.0 and current playback dependencies require Android API 37.
     compileSdk = 37
 
@@ -61,11 +61,11 @@ android {
         "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     defaultConfig {
-        applicationId = "com.itzfallenme.katmusic"
+        applicationId = "app.tunvio"
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
-        versionCode = 2605
-        versionName = "2.6.5"
+        versionCode = 100
+        versionName = "1.0.0"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
             ndk {

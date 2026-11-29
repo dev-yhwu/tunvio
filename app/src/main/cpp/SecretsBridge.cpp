@@ -12,7 +12,7 @@
  *   - APK signing cert gate: re-signed / patched APKs fail signature verification,
  *     and if bypassed, produce corrupted keys resulting in invalid signatures.
  *   - Anti-debugging / ptrace detection (`/proc/self/status` TracerPid).
- *   - Caller package verification (`com.itzfallenme.katmusic`).
+ *   - Caller package verification (`app.tunvio`).
  *   - Strict volatile stack scrubbing of secret buffers immediately after HMAC calculation.
  */
 
@@ -206,7 +206,7 @@ static bool isBeingDebugged() {
 }
 
 /**
- * Verifies that the caller is genuine com.itzfallenme.katmusic signed by the expected certificate.
+ * Verifies that the caller is genuine app.tunvio signed by the expected certificate.
  * Extracts the 32-byte SHA-256 certificate digest into outCertSha256.
  */
 static bool verifyCallerSignature(JNIEnv* env, jobject context, uint8_t outCertSha256[32]) {
@@ -220,9 +220,9 @@ static bool verifyCallerSignature(JNIEnv* env, jobject context, uint8_t outCertS
     auto packageName = (jstring)env->CallObjectMethod(context, getPackageName);
     if (!packageName) return false;
 
-    // Package allowlist: only com.itzfallenme.katmusic may call.
+    // Package allowlist: only app.tunvio may call.
     const char* pkgChars = env->GetStringUTFChars(packageName, nullptr);
-    bool pkgOk = pkgChars && strcmp(pkgChars, "com.itzfallenme.katmusic") == 0;
+    bool pkgOk = pkgChars && strcmp(pkgChars, "app.tunvio") == 0;
     if (pkgChars) env->ReleaseStringUTFChars(packageName, pkgChars);
     if (!pkgOk) return false;
 
@@ -374,7 +374,7 @@ static size_t reconstructClientSecret(
 }  // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_itzfallenme_katmusic_data_lossless_NativeSecrets_nativeSignAddonRequest(
+Java_app_tunvio_data_lossless_NativeSecrets_nativeSignAddonRequest(
     JNIEnv* env,
     jclass,
     jobject context,

@@ -79,11 +79,11 @@ kotlin {
 
 compose.resources {
     publicResClass = true
-    packageOfResClass = "com.itzfallenme.katmusic.shared.resources"
+    packageOfResClass = "app.tunvio.shared.resources"
 }
 
 android {
-    namespace = "com.itzfallenme.katmusic.shared"
+    namespace = "app.tunvio.shared"
     compileSdk = 37
 
     defaultConfig {

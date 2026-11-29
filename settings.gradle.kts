@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KatMusic"
+rootProject.name = "Tunvio"
 include(":app")
 include(":shared")
 include(":audio:decent-usb-audio-driver")
