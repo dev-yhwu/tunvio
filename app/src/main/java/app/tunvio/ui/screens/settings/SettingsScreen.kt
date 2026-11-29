@@ -256,8 +256,6 @@ import kotlin.math.roundToLong
 
 private data class AccentPreset(val name: String, val hex: String)
 private val ACCENT_PRESETS = listOf(
-    AccentPreset("Tunvio Wave", "#4CC9F0"),
-    AccentPreset("Tunvio Violet", "#8B5CF6"),
     AccentPreset("Lagoon", "#2DD4BF"),
     AccentPreset("Orchid", "#C084FC"),
     AccentPreset("Sunset", "#FB923C"),
@@ -946,12 +944,12 @@ fun SettingsScreen(
                         icon = Icons.Filled.Person,
                         iconContainer = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        title = "Based on KatMusic by Arct Development · GPL-3.0",
-                        subtitle = "github.com/Arct-Development",
+                        title = "Developed by yhwu dev",
+                        subtitle = "github.com/dev-yhwu",
                         onClick = {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/Arct-Development"),
+                                Uri.parse("https://github.com/dev-yhwu"),
                             )
                             if (!startActivitySafely(context, intent)) {
                                 viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
@@ -965,9 +963,9 @@ fun SettingsScreen(
                         iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                         iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                         title = stringResource(R.string.settings_source_code),
-                        subtitle = "github.com/dev-yhwu/yhwu-music",
+                        subtitle = "github.com/dev-yhwu/tunvio",
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/yhwu-music"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/tunvio"))
                             if (!startActivitySafely(context, intent)) {
                                 viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
                             }
@@ -980,9 +978,9 @@ fun SettingsScreen(
                         iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                         iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                         title = "Tunvio website",
-                        subtitle = "github.com/dev-yhwu/yhwu-music",
+                        subtitle = "github.com/dev-yhwu/tunvio",
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/yhwu-music"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/tunvio"))
                             if (!startActivitySafely(context, intent)) {
                                 viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
                             }
@@ -2319,9 +2317,9 @@ fun SettingsScreen(
                                             iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                             iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             title = stringResource(R.string.settings_source_code),
-                                            subtitle = "github.com/dev-yhwu/yhwu-music",
+                                            subtitle = "github.com/dev-yhwu/tunvio",
                                             onClick = {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/yhwu-music"))
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/tunvio"))
                                                 if (!startActivitySafely(context, intent)) viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
                                             },
                                             position = position,
@@ -2332,9 +2330,9 @@ fun SettingsScreen(
                                             iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                             iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
                                             title = "Tunvio website",
-                                            subtitle = "github.com/dev-yhwu/yhwu-music",
+                                            subtitle = "github.com/dev-yhwu/tunvio",
                                             onClick = {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/yhwu-music"))
+                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu/tunvio"))
                                                 if (!startActivitySafely(context, intent)) viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
                                             },
                                             position = position,
@@ -2346,10 +2344,10 @@ fun SettingsScreen(
                                     icon = Icons.Filled.Person,
                                     iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                     iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    title = "Based on KatMusic by Arct Development · GPL-3.0",
-                                    subtitle = "github.com/Arct-Development",
+                                    title = "Developed by yhwu dev",
+                                    subtitle = "github.com/dev-yhwu",
                                     onClick = {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Arct-Development"))
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/dev-yhwu"))
                                         if (!startActivitySafely(context, intent)) viewModel.showToast(context.getString(R.string.toast_no_browser_plain))
                                     },
                                 )
@@ -3850,9 +3848,9 @@ private fun SettingsSearchBar(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-    }
+    // No auto-focus (Anmol, 29 Nov 2026): this bar used to requestFocus()
+    // on composition, popping the keyboard whenever the settings search
+    // bar appeared. The keyboard now opens only on an explicit tap.
 
     OutlinedTextField(
         value = query,
@@ -4714,7 +4712,7 @@ private fun AboutCard(versionName: String) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_launcher_logo),
+                    painter = painterResource(R.drawable.tunvio_logo),
                     contentDescription = "Tunvio",
                     tint = Color.Unspecified,
                     modifier = Modifier.size(72.dp),
@@ -4737,7 +4735,7 @@ private fun AboutCard(versionName: String) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "Based on KatMusic by Arct Development · GPL-3.0",
+                "Developed by yhwu dev (Anmol)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -4778,7 +4776,7 @@ private fun startActivitySafely(context: android.content.Context, intent: Intent
     }
 }
 
-private const val REPORT_A_BUG_URL = "https://github.com/dev-yhwu/yhwu-music/issues"
+private const val REPORT_A_BUG_URL = "https://github.com/dev-yhwu/tunvio/issues"
 
 private fun openBugReportPage(context: android.content.Context, viewModel: SettingsViewModel) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(REPORT_A_BUG_URL))

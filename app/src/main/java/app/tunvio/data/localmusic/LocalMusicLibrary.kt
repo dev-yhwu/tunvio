@@ -74,6 +74,8 @@ class LocalMusicLibrary @Inject constructor(
         val size: Long,
         val lrcDocumentId: String?,
         val coverDocumentId: String?,
+        /** Display label of the folder this file lived in inside the picked tree ("Music/Albums"). */
+        val sourceFolder: String,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,6 +91,14 @@ class LocalMusicLibrary @Inject constructor(
 
     private val _folders = MutableStateFlow(loadFolders())
     val folders: StateFlow<List<Uri>> = _folders.asStateFlow()
+
+    /**
+     * Copied-file path -> folder the file came from, recorded at import time.
+     * The copies themselves sit flat in [DIR] with hash names, so this map is
+     * the only record of the on-device folder structure (folder browsing).
+     */
+    private val _origins = MutableStateFlow(loadOrigins())
+    val origins: StateFlow<Map<String, String>> = _origins.asStateFlow()
 
     val isRunning: Boolean get() = job?.isActive == true
 
@@ -142,6 +152,7 @@ class LocalMusicLibrary @Inject constructor(
                 }
             }
             _folders.value = emptyList()
+            _origins.value = emptyMap()
             _state.value = ImportState.Idle
             job = null
         }
@@ -182,7 +193,7 @@ class LocalMusicLibrary @Inject constructor(
         var unreachable = 0
         for (tree in folders) {
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull()
-            if (rootDocId == null || !walk(tree, rootDocId, 0, entries, unsupported)) unreachable++
+            if (rootDocId == null || !walk(tree, rootDocId, 0, entries, unsupported, "")) unreachable++
         }
 
         val existing = playlistRepository.ensureLocalSongs().tracks.associateBy { it.url }
@@ -196,6 +207,7 @@ class LocalMusicLibrary @Inject constructor(
 
         val updates = mutableMapOf<String, GeneratedTrack>()
         val additions = mutableListOf<GeneratedTrack>()
+        val newOrigins = _origins.value.toMutableMap()
         var unchanged = 0
         var failed = 0
         var bytes = 0L
@@ -213,6 +225,9 @@ class LocalMusicLibrary @Inject constructor(
                     runCatching { copyDocument(entry.treeUri, lrcId, File(LocalAudioFormats.lrcPathFor(dest.path))) }
                 }
                 val path = dest.absolutePath
+                // Recorded for new AND unchanged files, so a rescan backfills
+                // the folder of songs imported before origins existed.
+                newOrigins[path] = entry.sourceFolder
                 val known = existing[path]
                 if (sameFile && known != null) {
                     unchanged++
@@ -228,6 +243,7 @@ class LocalMusicLibrary @Inject constructor(
             }
         }
         _state.value = ImportState.Copying(entries.size, entries.size, "")
+        if (newOrigins != _origins.value) saveOrigins(newOrigins)
         if (updates.isNotEmpty() || additions.isNotEmpty()) {
             playlistRepository.mergeLocalSongs(updates, additions)
         }
@@ -249,6 +265,8 @@ class LocalMusicLibrary @Inject constructor(
         depth: Int,
         out: MutableList<AudioEntry>,
         unsupported: MutableMap<String, Int>,
+        /** Path of the current folder inside the tree ("" = the picked root). */
+        folderPath: String,
     ): Boolean {
         currentCoroutineContext().ensureActive()
         if (depth > MAX_DEPTH) return true
@@ -287,6 +305,9 @@ class LocalMusicLibrary @Inject constructor(
             val ext = LocalAudioFormats.extensionOf(file.name)
             base in COVER_NAMES && ext in IMAGE_EXTENSIONS
         }
+        // Label of the folder being listed: the picked root reads as its own
+        // label ("Music"), sub-folders extend it ("Music/Albums").
+        val hereLabel = if (folderPath.isEmpty()) folderLabel(tree) else "${folderLabel(tree)}/$folderPath"
         files.sortedBy { it.name.lowercase() }.forEach { file ->
             val ext = LocalAudioFormats.extensionOf(file.name)
             when {
@@ -297,6 +318,7 @@ class LocalMusicLibrary @Inject constructor(
                     size = file.size,
                     lrcDocumentId = lrcByBase[file.name.substringBeforeLast('.').lowercase()]?.id,
                     coverDocumentId = folderCover?.id,
+                    sourceFolder = hereLabel,
                 )
                 ext in LocalAudioFormats.UNSUPPORTED_AUDIO -> unsupported[ext] = (unsupported[ext] ?: 0) + 1
             }
@@ -304,7 +326,10 @@ class LocalMusicLibrary @Inject constructor(
         _state.value = ImportState.Scanning(out.size)
         children.filter { it.mime == DocumentsContract.Document.MIME_TYPE_DIR }
             .sortedBy { it.name.lowercase() }
-            .forEach { dir -> walk(tree, dir.id, depth + 1, out, unsupported) }
+            .forEach { dir ->
+                val childPath = if (folderPath.isEmpty()) dir.name else "$folderPath/${dir.name}"
+                walk(tree, dir.id, depth + 1, out, unsupported, childPath)
+            }
         return true
     }
 
@@ -333,10 +358,18 @@ class LocalMusicLibrary @Inject constructor(
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(file.absolutePath)
-            title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() }
-            artist = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
-                ?.trim()?.takeIf { it.isNotEmpty() }
+            // Garbled tags (a title that is really the raw file name, an
+            // artist that is a path) are dropped here so the file-name
+            // fallback below supplies a clean title/artist instead.
+            title = LocalMusicNaming.cleanTagTitle(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                entry.displayName,
+            )
+            artist = LocalMusicNaming.cleanTagArtist(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                entry.displayName,
+            )
             album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim()?.takeIf { it.isNotEmpty() }
             retriever.embeddedPicture?.takeIf { it.isNotEmpty() }?.let { bytes ->
                 val art = File(artDir, LocalMusicNaming.stableId(bytes) + ".img")
@@ -398,6 +431,9 @@ class LocalMusicLibrary @Inject constructor(
             if (!keep) file.delete()
         }
         artDir.listFiles()?.forEach { file -> if (file.name !in art) file.delete() }
+        // Folder origins of copies that were just deleted are useless now.
+        val prunedOrigins = _origins.value.filterKeys { File(it).exists() }
+        if (prunedOrigins.size != _origins.value.size) saveOrigins(prunedOrigins)
     }
 
     /** Bytes used by copied songs, covers and lyrics. */
@@ -415,12 +451,31 @@ class LocalMusicLibrary @Inject constructor(
         _folders.value = folders
     }
 
+    private fun loadOrigins(): Map<String, String> =
+        prefs.getString(KEY_ORIGINS, null)
+            ?.lineSequence()
+            ?.mapNotNull { line ->
+                val tab = line.indexOf('\t')
+                if (tab <= 0) null else line.substring(0, tab) to line.substring(tab + 1)
+            }
+            ?.filter { it.second.isNotBlank() }
+            ?.toMap()
+            .orEmpty()
+
+    private fun saveOrigins(map: Map<String, String>) {
+        prefs.edit()
+            .putString(KEY_ORIGINS, map.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+            .apply()
+        _origins.value = map
+    }
+
     companion object {
         private const val TAG = "LocalMusicLibrary"
         const val DIR = LocalAudioFormats.IMPORT_DIR
         private const val ART_DIR = "art"
         private const val PREFS = "local_music"
         private const val KEY_FOLDERS = "folders"
+        private const val KEY_ORIGINS = "origins"
         private const val MAX_DEPTH = 24
         private const val COPY_BUFFER = 256 * 1024
         private const val SPACE_MARGIN_BYTES = 200L * 1024 * 1024
@@ -448,6 +503,47 @@ object LocalMusicNaming {
         } else {
             Names(title = withoutNumber, artist = null)
         }
+    }
+
+    /**
+     * Cleans a title tag. Some rippers store the raw file name as the title —
+     * the full name with extension, the name alone, or even a whole path.
+     * Those are garbled data, not titles: when the tag just repeats the file
+     * name this returns null so the caller falls back to [fromFileName]
+     * (which also strips track numbers and splits "Artist - Title"). A tag
+     * that is a *different* file name with an audio extension ("Song.mp3")
+     * is de-extended through [fromFileName]. Real titles pass through.
+     */
+    fun cleanTagTitle(raw: String?, displayName: String): String? {
+        var value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if ('/' in value || '\\' in value) {
+            value = value.substringAfterLast('/').substringAfterLast('\\').trim()
+            if (value.isEmpty()) return null
+        }
+        val base = displayName.substringBeforeLast('.').trim()
+        if (value.equals(displayName, ignoreCase = true) || value.equals(base, ignoreCase = true)) {
+            return null
+        }
+        if (LocalAudioFormats.extensionOf(value) in LocalAudioFormats.supportedExtensions) {
+            return fromFileName(value).title
+        }
+        return value
+    }
+
+    /**
+     * Same garble check for artist tags: an "artist" that is the file name,
+     * a path, or a bare file name with an audio extension is dropped (null),
+     * so the caller can use the file name's artist part or "Unknown artist".
+     */
+    fun cleanTagArtist(raw: String?, displayName: String): String? {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val base = displayName.substringBeforeLast('.').trim()
+        if (value.equals(displayName, ignoreCase = true) || value.equals(base, ignoreCase = true)) {
+            return null
+        }
+        if ('/' in value || '\\' in value) return null
+        if (LocalAudioFormats.extensionOf(value) in LocalAudioFormats.supportedExtensions) return null
+        return value
     }
 
     fun stableId(key: String): String = stableId(key.toByteArray(Charsets.UTF_8))

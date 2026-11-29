@@ -31,6 +31,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -116,6 +117,8 @@ import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FastForward
@@ -228,6 +231,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
@@ -262,6 +266,7 @@ import app.tunvio.playback.MusicPlayerState
 import app.tunvio.playback.AutoMixState
 import app.tunvio.playback.PlaybackChromeState
 import app.tunvio.playback.formatSampleRateKHz
+import app.tunvio.playback.isLocalTrack
 import app.tunvio.playback.isSpatialAudioCodec
 import app.tunvio.playback.qualityBadgeLabel
 import app.tunvio.playback.SignalPathReport
@@ -367,6 +372,33 @@ class PlayerViewModel @Inject constructor(
 
     fun navigateToDownloads() {
         routeNavigator.navigateTo(app.tunvio.ui.navigation.Screen.Downloads.route)
+    }
+
+    /** Raw per-track download progress, for the state-aware download
+     *  button on the player screen (29 Nov 2026). [activeDownloads] above
+     *  is the filtered list the downloads overlay uses; the button needs
+     *  the keyed map so it can show this track's own progress. */
+    val downloadProgress = downloadManager.downloads
+
+    fun downloadKeyFor(track: PlayableTrack): String =
+        downloadManager.makeDownloadKey(track.title, track.artist)
+
+    suspend fun isTrackDownloaded(track: PlayableTrack): Boolean =
+        downloadManager.isTrackDownloaded(track.title, track.artist)
+
+    fun downloadTrack(track: PlayableTrack) {
+        downloadManager.downloadTrack(
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            artworkUrl = track.artworkUrl,
+            videoId = track.videoId,
+            durationMs = track.durationMs,
+        )
+    }
+
+    fun cancelTrackDownload(track: PlayableTrack) {
+        downloadManager.cancelDownload(track.title, track.artist)
     }
     private val _customPlaylists = MutableStateFlow<List<SavedPlaylist>>(emptyList())
     val customPlaylists = _customPlaylists.asStateFlow()
@@ -1385,7 +1417,7 @@ private fun MiniPlayer(
                                 color = miniTitleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE),
+                                modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
                             )
                             Text(
                                 track.artist,
@@ -1393,7 +1425,7 @@ private fun MiniPlayer(
                                 color = miniArtistColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE),
+                                modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
                             )
                         }
                         // Inner controls sit plain on the glass card (no nested glass).
@@ -1522,7 +1554,7 @@ private fun MiniPlayer(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE),
+                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
                         )
                         Spacer(Modifier.height(1.dp))
                         Text(
@@ -1532,7 +1564,7 @@ private fun MiniPlayer(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE),
+                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
                         )
                     }
 
@@ -2277,6 +2309,86 @@ private fun LyricsDynamicAmbientBackdrop(
     }
 }
 
+/**
+ * Download action for the full player (29 Nov 2026), sitting beside the
+ * like and lyrics buttons in both orientations. State comes from the
+ * existing [app.tunvio.data.download.TrackDownloadManager] via
+ * [PlayerViewModel] — no second downloader. Idle → download icon, tap
+ * starts the download. Downloading → live progress ring, tap cancels.
+ * Downloaded (or a local file, which is already on the device) → filled
+ * check state; tap opens the Downloads screen, the same destination the
+ * track menus use for downloaded tracks.
+ */
+@Composable
+private fun PlayerDownloadButton(track: PlayableTrack, buttonSize: Dp, iconSize: Dp) {
+    val viewModel: PlayerViewModel = hiltViewModel()
+    val downloads by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val key = remember(track.title, track.artist) { viewModel.downloadKeyFor(track) }
+    val progress = downloads[key]
+    val isDownloading = progress != null && !progress.isFinished && progress.error == null
+    val isLocal = remember(track.playbackUrl, track.videoId, track.title, track.artist) { track.isLocalTrack() }
+    var isDownloaded by remember(track.title, track.artist) { mutableStateOf(false) }
+    LaunchedEffect(track.title, track.artist, downloads) {
+        isDownloaded = runCatching { viewModel.isTrackDownloaded(track) }.getOrDefault(false)
+    }
+    val downloaded = isLocal || isDownloaded
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.82f else 1.0f,
+        animationSpec = MotionSpec.spatialSpring(),
+        label = "playerDownloadScale",
+    )
+    LiquidGlassSurface(
+        glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = interaction),
+        onClick = {
+            when {
+                isDownloading -> viewModel.cancelTrackDownload(track)
+                downloaded -> viewModel.navigateToDownloads()
+                else -> viewModel.downloadTrack(track)
+            }
+        },
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = liquidGlassContainerColor(if (downloaded) Color.White.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.14f)),
+        contentColor = if (downloaded) Color.Black else Color.White.copy(alpha = 0.90f),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .size(buttonSize)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (isDownloading) {
+                val percent = progress?.progressPercent ?: 0
+                if (percent > 0) {
+                    CircularProgressIndicator(
+                        progress = { percent / 100f },
+                        modifier = Modifier.size(iconSize),
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                    )
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(iconSize),
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                    )
+                }
+            } else {
+                Icon(
+                    if (downloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                    contentDescription = if (downloaded) "Downloaded — open Downloads" else "Download song",
+                    modifier = Modifier.size(iconSize),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun FullPlayer(
     state: MusicPlayerState,
@@ -2414,7 +2526,13 @@ private fun FullPlayer(
         val url = resolvedAmbientUrl?.takeIf { it.isNotBlank() }
             ?: ArtworkNormalizer.upscaleYoutubeArtwork(track.artworkUrl)?.takeIf { it.isNotBlank() }
             ?: return@LaunchedEffect
-        withContext(Dispatchers.IO) {
+        // Crash hardening (29 Nov 2026): extract swatch RGBs on IO, but
+        // assign the Compose state back on this effect's main context —
+        // writing snapshot state from the IO thread mid-composition is a
+        // known crash class on track change. A recycled bitmap (Coil cache
+        // churn during rapid skipping) is also rejected before Palette
+        // reads its pixels.
+        val swatches = withContext(Dispatchers.IO) {
             runCatching {
                 val request = ImageRequest.Builder(context)
                     .data(url)
@@ -2422,15 +2540,19 @@ private fun FullPlayer(
                     .size(128)
                     .build()
                 val bitmap = ((context.imageLoader.execute(request) as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
-                    ?: return@runCatching
+                    ?: return@runCatching null
+                if (bitmap.isRecycled) return@runCatching null
                 val palette = Palette.from(bitmap).clearFilters().generate()
                 val p = palette.vibrantSwatch ?: palette.dominantSwatch ?: palette.mutedSwatch
                 val s = palette.lightVibrantSwatch ?: palette.darkVibrantSwatch ?: palette.mutedSwatch ?: palette.dominantSwatch
                 val t = palette.darkVibrantSwatch ?: palette.darkMutedSwatch ?: palette.dominantSwatch
-                if (p != null) ambientPrimary = Color(p.rgb)
-                if (s != null) ambientSecondary = Color(s.rgb)
-                if (t != null) ambientTertiary = Color(t.rgb)
-            }
+                Triple(p?.rgb, s?.rgb, t?.rgb)
+            }.getOrNull()
+        }
+        if (swatches != null) {
+            swatches.first?.let { ambientPrimary = Color(it) }
+            swatches.second?.let { ambientSecondary = Color(it) }
+            swatches.third?.let { ambientTertiary = Color(it) }
         }
     }
     val ambientColor by animateColorAsState(
@@ -2492,7 +2614,7 @@ private fun FullPlayer(
         // so text and controls stay readable. The fluid artwork background
         // still renders over this; this colour is what shows everywhere it
         // does not cover, so the player never falls back to a plain surface.
-        color = androidx.compose.ui.graphics.lerp(Color(0xFF070613), ambientDeep, 0.38f),
+        color = androidx.compose.ui.graphics.lerp(Color(0xFF070707), ambientDeep, 0.38f),
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -2853,17 +2975,22 @@ private fun FullPlayer(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.9.sp,
                                 )
-                                Text(
-                                    if (currentTab == FullPlayerTab.LYRICS) {
-                                        "${track.title} • ${track.artist}"
-                                    } else {
-                                        state.sourceLabel.takeIf { it.isNotBlank() } ?: "Tunvio"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.70f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                // Only the lyrics tab gets a second line
+                                // (track • artist). The Now Playing header
+                                // used to print state.sourceLabel here — for
+                                // search-originated playback that is the word
+                                // "Search" ghosting under NOW PLAYING, which
+                                // read as a rendering artefact. The top bar
+                                // now stays minimal: just the tab title.
+                                if (currentTab == FullPlayerTab.LYRICS) {
+                                    Text(
+                                        "${track.title} • ${track.artist}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.70f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -3037,6 +3164,31 @@ private fun FullPlayer(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     val hasArtwork = !track.artworkUrl.isNullOrBlank() || !resolvedAmbientUrl.isNullOrBlank() || activeCanvas != null
+                                    // Vinyl disc rotation (29 Nov 2026): one slow
+                                    // revolution per 20 s while playing; on pause
+                                    // a short decelerating glide eases it to a
+                                    // stop instead of a hard freeze. A single
+                                    // graphicsLayer rotation on the artwork —
+                                    // GPU-cheap, no blur, no per-frame work.
+                                    val discRotation = remember { Animatable(0f) }
+                                    LaunchedEffect(state.isPlaying) {
+                                        if (state.isPlaying) {
+                                            while (true) {
+                                                discRotation.animateTo(
+                                                    discRotation.value + 360f,
+                                                    animationSpec = tween(durationMillis = 20_000, easing = LinearEasing),
+                                                )
+                                                // Keep the value bounded over long
+                                                // sessions; -360° is the same angle.
+                                                discRotation.snapTo(discRotation.value - 360f)
+                                            }
+                                        } else {
+                                            discRotation.animateTo(
+                                                discRotation.value + 30f,
+                                                animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+                                            )
+                                        }
+                                    }
                                     val sleeveAlpha by animateFloatAsState(
                                         targetValue = if (showFullBleed && hasArtwork) 0f else 1f,
                                         animationSpec = tween(350),
@@ -3156,9 +3308,12 @@ private fun FullPlayer(
                                             },
                                         contentAlignment = BiasAlignment(0f, -0.55f),
                                     ) {
-                                        val artworkSize = (minOf(maxWidth, maxHeight) - 6.dp)
+                                        // Disc diameter: ~62% of screen width,
+                                        // still capped by the hero area's height.
+                                        val artworkSize = (LocalConfiguration.current.screenWidthDp.dp * 0.62f)
+                                            .coerceAtMost(maxHeight - 6.dp)
+                                            .coerceAtMost(400.dp)
                                             .coerceAtLeast(0.dp)
-                                            .coerceAtMost(370.dp)
 
                                         if (sleeveAlpha > 0.001f) {
                                             val glowAlpha by animateFloatAsState(
@@ -3183,27 +3338,20 @@ private fun FullPlayer(
                                                     ),
                                             )
 
-                                            val artworkPlayingScale by animateFloatAsState(
-                                                targetValue = if (state.isPlaying) 1.0f else 0.88f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                                label = "artworkPlayingScale",
-                                            )
-
+                                            // The artwork is a circular vinyl disc
+                                            // now (was a rounded square sleeve). It
+                                            // carries the slow disc rotation plus
+                                            // the existing drag tilt/offset.
                                             Surface(
-                                                shape = RoundedCornerShape(22.dp),
+                                                shape = CircleShape,
                                                 color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f * sleeveAlpha),
                                                 tonalElevation = 6.dp * sleeveAlpha,
                                                 shadowElevation = if (state.isPlaying) 28.dp * sleeveAlpha else 12.dp * sleeveAlpha,
                                                 modifier = Modifier
                                                     .size(artworkSize)
                                                     .graphicsLayer {
-                                                        scaleX = artworkPlayingScale
-                                                        scaleY = artworkPlayingScale
                                                         translationX = shownArtworkX
-                                                        rotationZ = shownArtworkX / 80f
+                                                        rotationZ = shownArtworkX / 80f + discRotation.value
                                                         alpha = sleeveAlpha
                                                     },
                                             ) {
@@ -3218,7 +3366,7 @@ private fun FullPlayer(
                                                                     (1f - state.autoMixProgress).coerceIn(0f, 1f)
                                                                 } else 1f
                                                             },
-                                                        corner = 22.dp,
+                                                        corner = artworkSize / 2,
                                                         canvas = if (showSleeveCanvas) canvas else null,
                                                         isPlaying = state.isPlaying,
                                                         pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
@@ -3232,12 +3380,43 @@ private fun FullPlayer(
                                                                 .graphicsLayer {
                                                                     alpha = state.autoMixProgress.coerceIn(0f, 1f)
                                                                 },
-                                                            corner = 22.dp,
+                                                            corner = artworkSize / 2,
                                                             canvas = null,
                                                             isPlaying = state.isPlaying,
                                                             pausedForTransition = shownDismissY > 1f || currentTab != FullPlayerTab.NOW_PLAYING,
                                                         )
                                                     }
+                                                }
+                                            }
+                                        }
+
+                                        // Vinyl centre hole: a small dark
+                                        // spindle dot at the disc's centre,
+                                        // tracking the disc's drag offset. It
+                                        // sells the record read without any
+                                        // extra motion of its own.
+                                        if (sleeveAlpha > 0.001f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .graphicsLayer {
+                                                        translationX = shownArtworkX
+                                                        alpha = sleeveAlpha
+                                                    }
+                                                    .background(Color.Black.copy(alpha = 0.92f), CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(15.dp)
+                                                        .background(Color.White.copy(alpha = 0.85f), CircleShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(6.dp)
+                                                            .background(Color.Black, CircleShape),
+                                                    )
                                                 }
                                             }
                                         }
@@ -3339,26 +3518,27 @@ private fun FullPlayer(
                                             .graphicsLayer { translationY = -14.dp.toPx() },
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                     ) {
-                                    Row(
-                                        Modifier
+                                    // Tunvio player layout (29 Nov 2026): title and
+                                    // artist are CENTRED under the disc (the old
+                                    // layout left-aligned them in a row with the
+                                    // action buttons squeezed at the right edge,
+                                    // the upstream KatMusic arrangement). Actions
+                                    // now live in their own centred row below.
+                                    Text(
+                                        track.title,
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            letterSpacing = (-0.35).sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                track.title,
-                                                style = MaterialTheme.typography.headlineSmall.copy(
-                                                    letterSpacing = (-0.35).sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                ),
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .basicMarquee(iterations = Int.MAX_VALUE),
-                                            )
+                                            .padding(horizontal = 4.dp)
+                                            .basicMarquee(iterations = Int.MAX_VALUE),
+                                    )
                                             Spacer(Modifier.height(4.dp))
                                             val splitArtists = remember(track.artist) {
                                                 app.tunvio.util.ArtistHelper.splitArtists(track.artist)
@@ -3368,6 +3548,7 @@ private fun FullPlayer(
                                                     .fillMaxWidth()
                                                     .basicMarquee(iterations = Int.MAX_VALUE),
                                                 verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center,
                                             ) {
                                                 splitArtists.forEachIndexed { index, artName ->
                                                     Text(
@@ -3396,15 +3577,15 @@ private fun FullPlayer(
                                                         )
                                                     }
                                                 }
-                                            }
-                                        }
 
-                                        Spacer(Modifier.width(12.dp))
+                                        Spacer(Modifier.height(14.dp))
 
                                         Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
+                                            PlayerDownloadButton(track = track, buttonSize = 46.dp, iconSize = 24.dp)
                                             val likeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                             val isLikePressed by likeInteraction.collectIsPressedAsState()
                                             val likeScale by animateFloatAsState(
@@ -3478,6 +3659,74 @@ private fun FullPlayer(
                                                     )
                                                 }
                                             }
+                                            // Audio controls used to be a wide pill
+                                            // under the transport row; in the Tunvio
+                                            // layout it is a plain icon button here.
+                                            val audioInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                            val isAudioPressed by audioInteraction.collectIsPressedAsState()
+                                            val audioScale by animateFloatAsState(
+                                                targetValue = if (isAudioPressed) 0.82f else 1.0f,
+                                                animationSpec = MotionSpec.spatialSpring(),
+                                                label = "audioControlsScale",
+                                            )
+                                            LiquidGlassSurface(
+                                                glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = audioInteraction),
+                                                onClick = { showAudioControls = true },
+                                                interactionSource = audioInteraction,
+                                                shape = CircleShape,
+                                                color = liquidGlassContainerColor(Color.White.copy(alpha = 0.14f)),
+                                                contentColor = Color.White.copy(alpha = 0.90f),
+                                                tonalElevation = 0.dp,
+                                                shadowElevation = 0.dp,
+                                                modifier = Modifier
+                                                    .size(46.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = audioScale
+                                                        scaleY = audioScale
+                                                    },
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Filled.VolumeUp,
+                                                        contentDescription = "Audio controls",
+                                                        modifier = Modifier.size(24.dp),
+                                                    )
+                                                }
+                                            }
+                                            // Share / more: opens the same track menu
+                                            // as the header overflow (share, add to
+                                            // playlist, watch video, …).
+                                            val moreInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                            val isMorePressed by moreInteraction.collectIsPressedAsState()
+                                            val moreScale by animateFloatAsState(
+                                                targetValue = if (isMorePressed) 0.82f else 1.0f,
+                                                animationSpec = MotionSpec.spatialSpring(),
+                                                label = "playerMoreScale",
+                                            )
+                                            LiquidGlassSurface(
+                                                glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = moreInteraction),
+                                                onClick = { showTrackMenu = true },
+                                                interactionSource = moreInteraction,
+                                                shape = CircleShape,
+                                                color = liquidGlassContainerColor(Color.White.copy(alpha = 0.14f)),
+                                                contentColor = Color.White.copy(alpha = 0.90f),
+                                                tonalElevation = 0.dp,
+                                                shadowElevation = 0.dp,
+                                                modifier = Modifier
+                                                    .size(46.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = moreScale
+                                                        scaleY = moreScale
+                                                    },
+                                            ) {
+                                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        Icons.Filled.MoreVert,
+                                                        contentDescription = "Song options",
+                                                        modifier = Modifier.size(24.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -3503,15 +3752,14 @@ private fun FullPlayer(
                                         modifier = Modifier.offset(y = (-4).dp),
                                     )
                                     Spacer(Modifier.height(12.dp))
-                                    MainControls(state, player, isTranslucent = LocalLiquidGlass.current || showFullBleed)
-                                    Spacer(Modifier.height(30.dp))
-                                    PlayerUtilityControls(
-                                        state = state,
-                                        player = player,
-                                        isTranslucent = LocalLiquidGlass.current || showFullBleed,
-                                        onOpenAudioControls = { showAudioControls = true },
-                                        modifier = Modifier.padding(top = 4.dp),
-                                    )
+                                    // Tunvio transport (29 Nov 2026): ONE row of
+                                    // round buttons — shuffle, previous, big
+                                    // solid play/pause, next, repeat. The wide
+                                    // pill Pause button and the three utility
+                                    // pills underneath are gone (audio controls
+                                    // moved up into the action row).
+                                    TunvioTransportControls(state, player)
+                                    Spacer(Modifier.height(8.dp))
                                 }
                                 }
                             }
@@ -4083,6 +4331,7 @@ private fun FullPlayerLandscape(
                             )
                         }
                     }
+                    PlayerDownloadButton(track = track, buttonSize = 50.dp, iconSize = 26.dp)
                 }
             }
 
@@ -4438,6 +4687,135 @@ private fun SeekBar(
             )
         }
     }
+    }
+}
+
+/** Round glass icon button used by [TunvioTransportControls]. */
+@Composable
+private fun PlayerRoundIconButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    size: Dp,
+    iconSize: Dp,
+) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.85f else 1.0f,
+        animationSpec = MotionSpec.spatialSpring(),
+        label = "transportRoundScale",
+    )
+    LiquidGlassSurface(
+        glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = interaction),
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = liquidGlassContainerColor(Color.White.copy(alpha = 0.14f)),
+        contentColor = Color.White.copy(alpha = 0.94f),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, description, Modifier.size(iconSize))
+        }
+    }
+}
+
+/**
+ * The Tunvio portrait transport row (29 Nov 2026): shuffle, previous, one
+ * big solid round play/pause (white disc, black glyph, 72.dp), next,
+ * repeat — a single row of round buttons replacing the upstream wide
+ * pill Pause button plus the three utility pills that sat under it.
+ * Shuffle/repeat keep their active-state treatment via [PlayerModeButton].
+ */
+@Composable
+private fun TunvioTransportControls(state: MusicPlayerState, player: MusicPlayer) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayerModeButton(
+            active = state.shuffleEnabled,
+            description = if (state.shuffleEnabled) "Shuffle on" else "Shuffle off",
+            icon = Icons.Filled.Shuffle,
+            onClick = player::toggleShuffle,
+            background = Color.White.copy(alpha = 0.12f),
+            foreground = Color.White.copy(alpha = 0.85f),
+            iconSize = 20.dp,
+            modifier = Modifier.size(48.dp),
+        )
+        PlayerRoundIconButton(
+            icon = Icons.Filled.SkipPrevious,
+            description = "Previous",
+            onClick = player::previous,
+            size = 56.dp,
+            iconSize = 30.dp,
+        )
+        val playInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val isPlayPressed by playInteraction.collectIsPressedAsState()
+        val playScale by animateFloatAsState(
+            targetValue = if (isPlayPressed) 0.9f else 1.0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "tunvioPlayScale",
+        )
+        Surface(
+            onClick = player::togglePlayPause,
+            interactionSource = playInteraction,
+            shape = CircleShape,
+            color = Color.White,
+            contentColor = Color.Black,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .size(72.dp)
+                .graphicsLayer {
+                    scaleX = playScale
+                    scaleY = playScale
+                },
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (state.isBuffering) {
+                    ExpressiveInlineLoadingIndicator(
+                        size = 30.dp,
+                        color = Color.Black,
+                        strokeWidth = 3.dp,
+                    )
+                } else {
+                    AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(34.dp))
+                }
+            }
+        }
+        PlayerRoundIconButton(
+            icon = Icons.Filled.SkipNext,
+            description = "Next",
+            onClick = player::next,
+            size = 56.dp,
+            iconSize = 30.dp,
+        )
+        PlayerModeButton(
+            active = state.repeatMode != Player.REPEAT_MODE_OFF,
+            description = when (state.repeatMode) {
+                Player.REPEAT_MODE_ONE -> "Repeat one"
+                Player.REPEAT_MODE_ALL -> "Repeat all"
+                else -> "Repeat off"
+            },
+            icon = if (state.repeatMode == Player.REPEAT_MODE_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+            onClick = player::cycleRepeatMode,
+            background = Color.White.copy(alpha = 0.12f),
+            foreground = Color.White.copy(alpha = 0.85f),
+            iconSize = 20.dp,
+            modifier = Modifier.size(48.dp),
+        )
     }
 }
 

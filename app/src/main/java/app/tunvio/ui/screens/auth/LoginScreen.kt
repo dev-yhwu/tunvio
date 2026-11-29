@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -61,6 +64,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import app.tunvio.R
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.tunvio.ui.components.adaptiveContentWidth
 import app.tunvio.ui.theme.ExpressivePillShape
 
@@ -108,7 +112,12 @@ fun LoginScreen(
         }
     }
 
-    Scaffold { padding ->
+    // First screen, rebuilt in the black Tunvio identity (29 Nov 2026):
+    // near-black ground, the logo mark large, a strong TUNVIO wordmark,
+    // one plain line, then clean full-width monochrome actions. No
+    // gradients, badges, blobs or illustration. All sign-in behaviour and
+    // navigation wiring below is unchanged from the previous layout.
+    Scaffold(containerColor = Color(0xFF0A0A0A)) { padding ->
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
@@ -120,47 +129,58 @@ fun LoginScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    painter = painterResource(R.drawable.tunvio_logo),
                     contentDescription = "Tunvio",
-                    modifier = Modifier.size(112.dp).padding(bottom = 10.dp),
+                    modifier = Modifier.size(124.dp),
                 )
+                Spacer(Modifier.height(26.dp))
                 Text(
-                    "Welcome to Tunvio",
-                    style = MaterialTheme.typography.headlineMedium,
+                    "TUNVIO",
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 5.sp,
+                    ),
+                    color = Color.White,
                     textAlign = TextAlign.Center,
                 )
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    "Your music, your way.",
+                    "Your music. Nothing else.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF9E9E9E),
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(36.dp))
                 Text(
                     "CHOOSE YOUR EXPERIENCE",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF8A8A8A),
+                    letterSpacing = 1.6.sp,
                 )
                 Spacer(Modifier.height(10.dp))
+                // Classic/Modern picker, restyled as one slim monochrome
+                // segmented control (same setting, same callbacks).
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF161616))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    ExperienceChoiceCard(
+                    ExperienceSegment(
                         title = "Classic",
-                        description = "Simple surfaces, lighter effects",
                         selected = isLegacyFriendlyMode,
                         modifier = Modifier.weight(1f),
                         onClick = { onLegacyFriendlyModeChange(true) },
                     )
-                    ExperienceChoiceCard(
+                    ExperienceSegment(
                         title = "Modern",
-                        description = "Liquid Glass and richer motion",
                         selected = !isLegacyFriendlyMode,
                         modifier = Modifier.weight(1f),
                         onClick = { onLegacyFriendlyModeChange(false) },
@@ -178,78 +198,67 @@ fun LoginScreen(
                             "Modern enables the floating glass navigation and richer surface treatments."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Start,
+                        color = Color(0xFF8A8A8A),
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(22.dp))
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(30.dp))
 
-                // 1. Primary: YouTube Music login.
+                // 1. Primary: YouTube Music login — solid white on black.
                 Button(
                     onClick = onLoginWithYouTube,
                     enabled = !isBusy,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color.Black,
+                        disabledContainerColor = Color(0xFF3A3A3A),
+                        disabledContentColor = Color(0xFF9E9E9E),
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.PlayCircle,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Text(stringResource(R.string.login_yt))
+                    Text(stringResource(R.string.login_yt), fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(12.dp))
 
-                // 2. Primary: Guest mode (account-free, local-first).
+                // 2. Guest mode (account-free, local-first) — outlined.
+                // Kept as a full entry action of its own: the upcoming
+                // guest-name flow hangs off this button.
                 OutlinedButton(
                     onClick = onContinueAsGuest,
                     enabled = !isBusy,
-                    shape = ExpressivePillShape,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color.White,
+                        disabledContentColor = Color(0xFF9E9E9E),
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.PersonOutline,
-                        contentDescription = null,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Text(stringResource(R.string.login_guest))
+                    Text(stringResource(R.string.login_guest), fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     stringResource(R.string.login_guest_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF8A8A8A),
                     textAlign = TextAlign.Center,
                 )
 
                 if (onRestoreBackupAndSignIn != null) {
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(
                         onClick = { restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                         enabled = !isBusy,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.CloudDownload,
-                            contentDescription = null,
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
-                        Text(stringResource(R.string.login_restore))
+                        Text(stringResource(R.string.login_restore), color = Color(0xFFBDBDBD))
                     }
                 }
 
                 if (onOpenDownloads != null) {
-                    Spacer(Modifier.height(8.dp))
                     TextButton(onClick = onOpenDownloads) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = null,
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
-                        Text(stringResource(R.string.login_downloads))
+                        Text(stringResource(R.string.login_downloads), color = Color(0xFFBDBDBD))
                     }
                 }
 
@@ -265,78 +274,39 @@ fun LoginScreen(
                         }) { Text(stringResource(R.string.gen_dismiss)) }
                     }
                 }
+
+                Spacer(Modifier.height(34.dp))
+                Text(
+                    stringResource(R.string.login_legal),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF6E6E6E),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ExperienceChoiceCard(
+private fun ExperienceSegment(
     title: String,
-    description: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = tween(220),
-        label = "experienceCardContainer",
-    )
-    val outlineColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant,
-        animationSpec = tween(220),
-        label = "experienceCardOutline",
-    )
-    val outlineWidth by animateDpAsState(
-        targetValue = if (selected) 1.6.dp else 1.dp,
-        animationSpec = tween(220),
-        label = "experienceCardOutlineWidth",
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.985f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
-        label = "experienceCardScale",
-    )
-
-    Surface(
+    Box(
         modifier = modifier
-            .height(104.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(12.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) Color.White else Color.Transparent)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        border = BorderStroke(outlineWidth, outlineColor),
-        tonalElevation = if (selected) 2.dp else 0.dp,
+        contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                    else MaterialTheme.colorScheme.onSurface,
-                )
-                RadioButton(selected = selected, onClick = null)
-            }
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
-        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color.Black else Color(0xFFBDBDBD),
+        )
     }
 }

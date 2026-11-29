@@ -785,11 +785,51 @@ private fun StatsCard(
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
 
+    // Empty stats (29 Nov 2026): with no listening history the hero +
+    // pills used to render as big hollow boxes whose only content was a
+    // "—" placeholder. Show a short honest empty state instead; the full
+    // card returns as soon as there is anything to count.
+    val statsEmpty = scrobbles <= 0 && trackCount <= 0 && artistCount <= 0 && albumCount <= 0
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(animationSpec = tween(400)) + expandVertically(animationSpec = tween(400)),
         modifier = modifier,
     ) {
+        if (statsEmpty) {
+            Surface(
+                shape = ExpressiveHeroShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 2.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Headset,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "No listening history yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "Play a song and your plays, tracks, artists and albums will show up here.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        } else {
         Surface(
             shape = ExpressiveHeroShape,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -847,6 +887,7 @@ private fun StatsCard(
                 }
             }
         }
+        }
     }
 }
 
@@ -888,7 +929,7 @@ private fun StatPill(label: String, value: Long, modifier: Modifier = Modifier) 
     }
 }
 
-private fun formatCount(value: Long): String = if (value <= 0) "—" else "%,d".format(value)
+private fun formatCount(value: Long): String = if (value <= 0) "0" else "%,d".format(value)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1250,7 +1291,7 @@ private fun SoundprintCard(insights: ListeningInsights, modifier: Modifier = Mod
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    "LISTENING ARCHIVE  /  KATMUSIC",
+                    "LISTENING ARCHIVE  /  TUNVIO",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,

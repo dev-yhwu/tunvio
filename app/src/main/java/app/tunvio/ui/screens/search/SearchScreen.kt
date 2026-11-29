@@ -147,10 +147,10 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-        keyboardController?.show()
-    }
+    // No auto-focus on entry (Anmol, 29 Nov 2026): the keyboard must only
+    // appear when the user actually taps the search field. This screen used
+    // to requestFocus() + keyboardController.show() in a LaunchedEffect,
+    // which popped the keyboard up uninvited whenever Search was opened.
 
     Box(
         modifier = Modifier.fillMaxSize(),

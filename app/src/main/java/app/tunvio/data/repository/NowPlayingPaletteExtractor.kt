@@ -7,6 +7,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -30,14 +31,22 @@ class NowPlayingPaletteExtractor @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     suspend fun extractAccentHex(artworkUrl: String): String? = withContext(Dispatchers.IO) {
+        // Catch Throwable, not just Exception (29 Nov 2026): this runs on
+        // every track change, and decoding + Palette generation on a large
+        // cover can throw OutOfMemoryError — an Error, which used to escape
+        // this catch entirely. The request is also downscaled to 256px:
+        // Palette only needs a representative sample, and a full-size
+        // decode per song switch is wasted memory pressure.
         try {
             val request = ImageRequest.Builder(context)
                 .data(artworkUrl)
+                .size(256)
                 .allowHardware(false) // Palette needs to read pixels from a software bitmap
                 .build()
             val result = context.imageLoader.execute(request)
             val bitmap = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
                 ?: return@withContext null
+            if (bitmap.isRecycled) return@withContext null
 
             val palette = Palette.from(bitmap).generate()
             val swatch = palette.vibrantSwatch
@@ -47,7 +56,9 @@ class NowPlayingPaletteExtractor @Inject constructor(
 
             val rgb = swatch.rgb
             "#%02X%02X%02X".format((rgb shr 16) and 0xFF, (rgb shr 8) and 0xFF, rgb and 0xFF)
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
             null
         }
     }

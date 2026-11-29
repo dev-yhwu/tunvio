@@ -64,8 +64,8 @@ android {
         applicationId = "app.tunvio"
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
-        versionCode = 103
-        versionName = "1.3.0"
+        versionCode = 105
+        versionName = "1.5.0"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
             ndk {

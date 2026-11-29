@@ -73,13 +73,19 @@ fun ScreenHeader(
             }
 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Wrap before ellipsising (29 Nov 2026): this used to be a
+                // hard single line with softWrap off, so on phone widths the
+                // trailing action icons squeezed titles like "Your
+                // listening" down to "Your listeni..." and subtitles were
+                // cut mid-word. Two wrapped lines keep the masthead compact
+                // while giving the title its space; ellipsis is now only a
+                // last resort for genuinely huge titles.
                 Text(
                     title,
                     style = if (onBack != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -87,7 +93,7 @@ fun ScreenHeader(
                         subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 } else {

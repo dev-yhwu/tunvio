@@ -55,8 +55,14 @@ object DiscordPresence {
      */
     const val APPLICATION_ID = "1563081601254953002"
 
-    const val PROJECT_URL = "https://github.com/dev-yhwu/yhwu-music"
-    const val RELEASES_URL = "$PROJECT_URL/releases"
+    const val PROJECT_URL = "https://github.com/dev-yhwu/tunvio"
+    const val RELEASES_URL = "$PROJECT_URL/releases/latest"
+
+    /** Deep link that opens Tunvio itself (the `tunvio` scheme + `play`
+     *  host are registered in the manifest). The "Listen On Tunvio"
+     *  presence button must land in the app — it previously opened the
+     *  track's YouTube page, which Anmol flagged on 29 Nov 2026. */
+    const val APP_PLAY_URL = "tunvio://play"
     const val DEFAULT_BUTTON_1 = "Listen On Tunvio"
     const val DEFAULT_BUTTON_2 = "Get Tunvio"
 
@@ -248,15 +254,18 @@ object DiscordPresence {
                 put("large_text", if (album.isEmpty()) title else clip(album))
             })
             putJsonArray("buttons") {
-                // Buttons are plain URLs and cannot detect the app, so the
-                // first one opens the track itself rather than a search page.
+                // "Listen On Tunvio" opens the app via its tunvio://play
+                // deep link — never the track's YouTube URL (that was the
+                // old behaviour Anmol reported: the button named Tunvio
+                // landed on YouTube). "Get Tunvio" goes to the latest
+                // release page of the renamed repo.
                 add(buildJsonObject {
                     put("label", DEFAULT_BUTTON_1)
-                    put("url", if (videoId.isEmpty()) RELEASES_URL else "https://www.youtube.com/watch?v=$videoId")
+                    put("url", APP_PLAY_URL)
                 })
                 add(buildJsonObject {
                     put("label", DEFAULT_BUTTON_2)
-                    put("url", PROJECT_URL)
+                    put("url", RELEASES_URL)
                 })
             }
             put("instance", JsonPrimitive(true))

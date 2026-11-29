@@ -74,7 +74,7 @@ object SoundprintRenderer {
 
         // Masthead
         hairline(96f)
-        label("KATMUSIC", margin, 142f, accent, 18f)
+        label("TUNVIO", margin, 142f, accent, 18f)
         label("SOUNDPRINT  /  NO. 01", WIDTH - margin - 260f, 142f, size = 18f)
 
         // Editorial headline
@@ -153,7 +153,7 @@ object SoundprintRenderer {
 
         // Colophon.
         hairline(1512f)
-        label("MADE OF YOUR LISTENING  /  KATMUSIC", margin, 1560f, muted, 16f)
+        label("MADE OF YOUR LISTENING  /  TUNVIO", margin, 1560f, muted, 16f)
         canvas.drawRect(WIDTH - margin - 10f, 1548f, WIDTH - margin, 1560f, paint(accent))
         return bitmap
     }

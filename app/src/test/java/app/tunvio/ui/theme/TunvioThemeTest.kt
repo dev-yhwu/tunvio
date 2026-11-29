@@ -10,18 +10,19 @@ class TunvioThemeTest {
     fun tunvioDarkScheme_usesBrandColors() {
         val scheme = PaletteBuilder.buildTunvioDarkScheme(amoled = false)
 
-        assertThat(scheme.primary).isEqualTo(Color(0xFF4CC9F0))
-        assertThat(scheme.onPrimary).isEqualTo(Color(0xFF06222E))
-        assertThat(scheme.surface).isEqualTo(Color(0xFF131022))
-        assertThat(scheme.background).isEqualTo(Color(0xFF0B0A18))
+        // 29 Nov 2026 identity: pure monochrome — white primary on near-black.
+        assertThat(scheme.primary).isEqualTo(Color.White)
+        assertThat(scheme.onPrimary).isEqualTo(Color.Black)
+        assertThat(scheme.surface).isEqualTo(Color(0xFF121212))
+        assertThat(scheme.background).isEqualTo(Color(0xFF0A0A0A))
     }
 
     @Test
     fun tunvioDarkScheme_amoled_pureBlackSurfaces() {
         val scheme = PaletteBuilder.buildTunvioDarkScheme(amoled = true)
 
-        assertThat(scheme.primary).isEqualTo(Color(0xFF4CC9F0))
-        assertThat(scheme.onPrimary).isEqualTo(Color(0xFF06222E))
+        assertThat(scheme.primary).isEqualTo(Color.White)
+        assertThat(scheme.onPrimary).isEqualTo(Color.Black)
         assertThat(scheme.background).isEqualTo(Color.Black)
         assertThat(scheme.surface).isEqualTo(Color.Black)
         assertThat(scheme.surfaceContainerLowest).isEqualTo(Color.Black)
@@ -32,8 +33,8 @@ class TunvioThemeTest {
     fun tunvioLightScheme_usesBrandHighlights() {
         val scheme = PaletteBuilder.buildTunvioLightScheme()
 
-        assertThat(scheme.onPrimaryContainer).isEqualTo(Color(0xFF062A3D))
-        assertThat(scheme.inversePrimary).isEqualTo(Color(0xFF4CC9F0))
-        assertThat(scheme.inverseSurface).isEqualTo(Color(0xFF12101F))
+        assertThat(scheme.onPrimaryContainer).isEqualTo(Color(0xFF111111))
+        assertThat(scheme.inversePrimary).isEqualTo(Color.White)
+        assertThat(scheme.inverseSurface).isEqualTo(Color(0xFF111111))
     }
 }

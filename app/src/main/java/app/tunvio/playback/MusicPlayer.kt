@@ -1170,7 +1170,14 @@ class MusicPlayer @Inject constructor(
             naturalEndVerification?.cancel()
             naturalEndVerification = null
             if (isCasting) return
-            recordLocalListenSignal(reason)
+            // Crash hardening (29 Nov 2026): this listener runs on the main
+            // thread inside Media3's event dispatch — any exception escaping
+            // it kills the process mid-switch, which matches the reported
+            // "app closes when I change songs". Side effects here are
+            // best-effort bookkeeping, so each is individually guarded; the
+            // core state update below stays unguarded plain data copying.
+            runCatching { recordLocalListenSignal(reason) }
+                .onFailure { android.util.Log.e("MusicPlayer", "Listen-signal record failed on transition", it) }
             // Settle target or sanitize raw position from ExoPlayer
             val rawPos = player.currentPosition.coerceAtLeast(0L)
             val seekSettling = lastSeekTargetMs >= 0L &&
@@ -1227,12 +1234,14 @@ class MusicPlayer @Inject constructor(
                 )
             }
                 decodedSampleRateHz = 0
-                stream?.let { s ->
-                    publishResolvedQuality(s, expectedMediaId = mediaItem.mediaId)
-                    applyDacRoutingFor(dacRateFor(s), s.audioCodec)
-                } ?: run {
-                    applyDacRoutingFor(currentSourceRateHz())
-                }
+                runCatching {
+                    stream?.let { s ->
+                        publishResolvedQuality(s, expectedMediaId = mediaItem.mediaId)
+                        applyDacRoutingFor(dacRateFor(s), s.audioCodec)
+                    } ?: run {
+                        applyDacRoutingFor(currentSourceRateHz())
+                    }
+                }.onFailure { android.util.Log.e("MusicPlayer", "Quality/DAC publish failed on transition", it) }
                 if (outgoingPlayer == null) cancelCrossfade()
                 // Queue placeholders are intentionally non-playable until
                 // their signed stream has been resolved. Resolve an item
@@ -1249,18 +1258,23 @@ class MusicPlayer @Inject constructor(
                     // installed before the lazy value is published. Defer
                     // resolution until the first explicit playback action.
                     if (playerDelegate.isInitialized()) {
-                        resolveAndPlayQueueItem(currentIndex)
+                        runCatching { resolveAndPlayQueueItem(currentIndex) }
+                            .onFailure { android.util.Log.e("MusicPlayer", "Queue-item resolution failed on transition", it) }
                     }
                     return
                 }
                 if (currentTrack.playbackUrl != null) {
                     applicationScope.launch(Dispatchers.IO) {
-                        publishLocalTrackQuality(currentTrack)
+                        runCatching { publishLocalTrackQuality(currentTrack) }
+                            .onFailure { android.util.Log.e("MusicPlayer", "Local quality publish failed on transition", it) }
                     }
                 }
-                updateBitPerfectState()
-                enrichUpcomingQueue(currentIndex)
-                scheduleDeferredRecommendations()
+                runCatching { updateBitPerfectState() }
+                    .onFailure { android.util.Log.e("MusicPlayer", "Bit-perfect update failed on transition", it) }
+                runCatching { enrichUpcomingQueue(currentIndex) }
+                    .onFailure { android.util.Log.e("MusicPlayer", "Queue enrichment failed on transition", it) }
+                runCatching { scheduleDeferredRecommendations() }
+                    .onFailure { android.util.Log.e("MusicPlayer", "Recommendation scheduling failed on transition", it) }
                 applicationScope.launch(Dispatchers.IO) {
                     val lyricsRes = runCatching {
                         lyricsRepository.get().getLyrics(
@@ -1278,7 +1292,8 @@ class MusicPlayer @Inject constructor(
                     }
                 }
                 if (player.repeatMode != Player.REPEAT_MODE_ONE && _state.value.repeatMode != Player.REPEAT_MODE_ONE) {
-                    preloadLookaheadTracks(currentIndex)
+                    runCatching { preloadLookaheadTracks(currentIndex) }
+                        .onFailure { android.util.Log.e("MusicPlayer", "Lookahead preload failed on transition", it) }
                 }
         }
         override fun onPlayerError(error: PlaybackException) {
@@ -2708,6 +2723,20 @@ class MusicPlayer @Inject constructor(
                 repeatMode = _state.value.repeatMode,
             )
             durationOwnerMediaId = selectedTrack.mediaIdKey()
+            // Mark the fresh selection as resolving for the whole
+            // resolve window (29 Nov 2026 crash fix): refresh() republishes
+            // state from the player's timeline on every event, and its
+            // protective early-return only engages for selections present
+            // in resolvingMediaIds — a map startResolvedQueuePlayback never
+            // wrote to (only resolveAndPlayQueueItem did). After a session
+            // restore the player still holds the full restored queue during
+            // this window, so refresh() kept overwriting the brand-new
+            // queue/index with the restored queue and the restored index
+            // until setMediaItems landed — the state corruption behind
+            // Anmol's exact repro (reopen app → play from search → crash).
+            // On a fresh install the timeline is empty here and refresh()
+            // early-returns, which is why the restore step is required.
+            resolvingMediaIds[selectedTrack.mediaIdKey()] = generation
             persistPlaybackSession()
         }
         playRequest = applicationScope.launch(Dispatchers.IO) {
@@ -2767,6 +2796,7 @@ class MusicPlayer @Inject constructor(
                     resetRenderWatchdog()
                     player.prepare()
                     if (playWhenReady) player.play() else player.pause()
+                    resolvingMediaIds.remove(selectedTrack.mediaIdKey(), generation)
                     enrichUpcomingQueue(selectedIndex)
                     scheduleStartupFollowUp {
                         preloadNextQueueItem(selectedIndex)
@@ -2813,6 +2843,7 @@ class MusicPlayer @Inject constructor(
                             player.repeatMode = _state.value.repeatMode
                             player.prepare()
                             if (playWhenReady) player.play() else player.pause()
+                            resolvingMediaIds.remove(selectedTrack.mediaIdKey(), generation)
                             enrichUpcomingQueue(selectedIndex)
                             if (endlessDiscover) {
                                 appendMissingDiscoverTracks(discoverRepository.getCachedFeed().map(GeneratedTrack::toPlayableTrack))
@@ -2825,6 +2856,7 @@ class MusicPlayer @Inject constructor(
                 }
                 withContext(Dispatchers.Main.immediate) {
                     if (generation == playRequestGeneration.get()) {
+                        resolvingMediaIds.remove(selectedTrack.mediaIdKey(), generation)
                         val failedKey = selectedTrack.mediaIdKey()
                         val attempts = (unavailableAttemptCounts[failedKey] ?: 0) + 1
                         unavailableAttemptCounts[failedKey] = attempts
@@ -4787,10 +4819,11 @@ class MusicPlayer @Inject constructor(
         // a depth would render as a bare "24-BIT FLAC" for audio the pipeline
         // proves is running at 96kHz.
         // Spatial is excluded: its 48kHz here is a forced pipeline rate.
-        if (snapshot.samplingRateKHz == null && (sourceRateHz ?: 0) > 0 &&
+        val measuredRateHz = sourceRateHz
+        if (snapshot.samplingRateKHz == null && measuredRateHz != null && measuredRateHz > 0 &&
             !isSpatialAudioCodec(snapshot.audioCodec)
         ) {
-            _state.update { it.copy(samplingRateKHz = sourceRateHz!! / 1000.0) }
+            _state.update { it.copy(samplingRateKHz = measuredRateHz / 1000.0) }
         }
         val platformRateHz = runCatching { audioManager?.mixerRateHz() }.getOrNull() ?: 0
         val speed = if (initialized) {
@@ -5138,9 +5171,12 @@ class MusicPlayer @Inject constructor(
      * that left the queue can't be resolved back to tracks and are skipped.
      */
     private fun List<PlayableTrack>.withHistoryTracks(): List<PlayableTrack> {
-        if (playHistory.isEmpty()) return this
+        // Snapshot under the same monitor recordHistory() writes with, so a
+        // concurrent transition can't mutate the deque mid-iteration.
+        val historySnapshot = synchronized(playHistory) { playHistory.toList() }
+        if (historySnapshot.isEmpty()) return this
         val byKey = associateBy { it.mediaIdKey() }
-        return this + playHistory.mapNotNull { byKey[it] }
+        return this + historySnapshot.mapNotNull { byKey[it] }
     }
 
     /**
@@ -5149,11 +5185,17 @@ class MusicPlayer @Inject constructor(
      */
     private fun popHistoryIndex(snapshot: MusicPlayerState): Int? {
         val currentKey = snapshot.current?.mediaIdKey()
-        while (playHistory.isNotEmpty()) {
-            val key = playHistory.removeLast()
-            if (key == currentKey) continue
-            val index = snapshot.queue.indexOfFirst { it.mediaIdKey() == key }
-            if (index >= 0) return index
+        // recordHistory() mutates playHistory under its monitor; this pop
+        // path must take the same lock — an unsynchronised removeLast()
+        // racing a transition-thread addLast() can corrupt the deque or
+        // throw ConcurrentModificationException.
+        synchronized(playHistory) {
+            while (playHistory.isNotEmpty()) {
+                val key = playHistory.removeLast()
+                if (key == currentKey) continue
+                val index = snapshot.queue.indexOfFirst { it.mediaIdKey() == key }
+                if (index >= 0) return index
+            }
         }
         return null
     }
@@ -5558,6 +5600,14 @@ class MusicPlayer @Inject constructor(
         queueEnrichmentJob?.cancel()
         queueEnrichmentJob = null
         startupFollowUp = null
+        // Standby-deck preloads belong to the previous queue (after a
+        // restore, the restored queue): a fresh queue start must not let
+        // one land mid-swap and re-arm the standby deck with a stale
+        // track/index.
+        standbyPreloadJob?.cancel()
+        standbyPreloadJob = null
+        standbyWaitJob?.cancel()
+        standbyWaitJob = null
     }
 
     private fun scheduleStartupFollowUp(block: () -> Unit) {
@@ -5567,7 +5617,12 @@ class MusicPlayer @Inject constructor(
     private fun runStartupFollowUp() {
         val block = startupFollowUp ?: return
         startupFollowUp = null
-        block()
+        // Runs inside a Media3 listener callback (STATE_READY): an
+        // exception escaping here kills the process during playback
+        // start, so the follow-up block is guarded like the transition
+        // listener's side effects.
+        runCatching { block() }
+            .onFailure { android.util.Log.e("MusicPlayer", "Startup follow-up failed", it) }
     }
 
     fun toggleShuffle() = setShuffleEnabled(!state.value.shuffleEnabled)
@@ -9019,7 +9074,12 @@ class MusicPlayer @Inject constructor(
         _state.value = MusicPlayerState(
             current = current,
             queue = queue,
-            currentIndex = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: -1,
+            // Never publish -1 while a logical queue exists: refresh() runs
+            // mid-swap (stop/clear/setMediaItems), when the timeline is
+            // momentarily empty, and a -1 index poisons every consumer
+            // that trusts currentIndex (session queue window, car UI,
+            // queue highlights). Keep the logical index instead.
+            currentIndex = if (player.mediaItemCount > 0) player.currentMediaItemIndex else previous.currentIndex,
             sourceLabel = previous.sourceLabel,
             isEndlessQueue = discoverQueueActive || radioQueueActive,
             isPlaying = isPlayingState,

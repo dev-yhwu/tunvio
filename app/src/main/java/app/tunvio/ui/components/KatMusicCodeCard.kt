@@ -66,7 +66,7 @@ internal fun createKatMusicCodeCard(
     paint.color = white
     paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
     paint.textSize = 42f
-    canvas.drawText("KAT MUSIC", if (brandLogo != null) 170f else 82f, 112f, paint)
+    canvas.drawText("TUNVIO", if (brandLogo != null) 170f else 82f, 112f, paint)
 
     paint.color = CODE_BLUE
     canvas.drawRoundRect(RectF(82f, 136f, 252f, 174f), 19f, 19f, paint)
@@ -90,7 +90,7 @@ internal fun createKatMusicCodeCard(
     paint.color = CODE_CYAN
     paint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
     paint.textSize = 24f
-    canvas.drawText("SCAN WITH KATMUSIC", 82f, 360f, paint)
+    canvas.drawText("SCAN WITH TUNVIO", 82f, 360f, paint)
 
     drawKatMusicCodeTag(canvas, normalized, RectF(82f, 388f, 998f, 690f))
 

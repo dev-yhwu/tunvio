@@ -430,7 +430,7 @@ object ShareCardRenderer {
             textSize = 27f * scale
             color = styleColors.brandTextColor
         }
-        canvas.drawText("KATMUSIC", hPadding.toFloat(), footerY, footerPaint)
+        canvas.drawText("TUNVIO", hPadding.toFloat(), footerY, footerPaint)
         val markSize = (22 * scale).roundToInt()
         drawLogoMark(
             canvas, context, (width - hPadding - markSize / 2f),

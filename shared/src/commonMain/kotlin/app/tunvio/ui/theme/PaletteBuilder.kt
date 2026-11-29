@@ -100,37 +100,37 @@ object PaletteBuilder {
     )
 
     /**
-     * Tunvio Signature Dark Scheme: cyan primary flowing to violet
-     * secondary — the same ramp as the Tunvio wave-bars logo — on a deep
-     * navy near-black. This is Tunvio's own identity palette; it replaces
-     * the upstream KatMusic blue signature scheme.
+     * Tunvio Signature Dark Scheme (29 Nov 2026 identity): pure
+     * monochrome — white primary, grey secondary/tertiary steps, on a
+     * near-black field. Matches the gothic-T logo: black and white only.
+     * Colour enters the app only through the playing song's artwork
+     * theming, never through the base identity. (Supersedes the
+     * cyan-to-violet wave-bars scheme of the morning build.)
      */
     fun buildTunvioDarkScheme(amoled: Boolean, liquidGlass: Boolean = false): ColorScheme {
-        val cyan = Color(0xFF4CC9F0)
-        val violet = Color(0xFF9D7BFF)
-        val deepNavy = Color(0xFF0B0A18)
-        val navySurface = Color(0xFF131022)
+        val nearBlack = Color(0xFF0A0A0A)
+        val surfaceCol = Color(0xFF121212)
 
-        val backgroundCol = if (amoled) Color.Black else deepNavy
-        val surfaceCol = if (amoled) Color.Black else navySurface
-        val surfaceLowCol = if (amoled) Color.Black else Color(0xFF0F0D1E)
-        val surfaceLowestCol = if (amoled) Color.Black else Color(0xFF070613)
+        val backgroundCol = if (amoled) Color.Black else nearBlack
+        val surface = if (amoled) Color.Black else surfaceCol
+        val surfaceLowCol = if (amoled) Color.Black else Color(0xFF0E0E0E)
+        val surfaceLowestCol = if (amoled) Color.Black else Color(0xFF060606)
 
         return darkColorScheme(
-            primary = cyan,
-            onPrimary = Color(0xFF06222E),
-            primaryContainer = Color(0xFF0E4A63),
-            onPrimaryContainer = Color(0xFFD3F2FF),
+            primary = Color.White,
+            onPrimary = Color.Black,
+            primaryContainer = Color(0xFF2A2A2A),
+            onPrimaryContainer = Color(0xFFF2F2F2),
 
-            secondary = violet,
-            onSecondary = Color(0xFF240A52),
-            secondaryContainer = Color(0xFF3E2683),
-            onSecondaryContainer = Color(0xFFE7DEFF),
+            secondary = Color(0xFFC8C8C8),
+            onSecondary = Color(0xFF1A1A1A),
+            secondaryContainer = Color(0xFF333333),
+            onSecondaryContainer = Color(0xFFEDEDED),
 
-            tertiary = Color(0xFFB79CFF),
-            onTertiary = Color(0xFF2B0A54),
-            tertiaryContainer = Color(0xFF4B2A86),
-            onTertiaryContainer = Color(0xFFEFE7FF),
+            tertiary = Color(0xFF9E9E9E),
+            onTertiary = Color(0xFF141414),
+            tertiaryContainer = Color(0xFF262626),
+            onTertiaryContainer = Color(0xFFE8E8E8),
 
             error = Color(0xFFFFB4AB),
             errorContainer = Color(0xFF93000A),
@@ -138,76 +138,74 @@ object PaletteBuilder {
             onError = Color(0xFF690005),
 
             background = backgroundCol,
-            onBackground = Color(0xFFEFEDFF),
-            surface = surfaceCol,
-            onSurface = Color(0xFFEFEDFF),
-            surfaceContainer = Color(0xFF181430),
-            surfaceContainerHigh = Color(0xFF201B40),
-            surfaceContainerHighest = Color(0xFF2B2452),
+            onBackground = Color(0xFFF5F5F5),
+            surface = surface,
+            onSurface = Color(0xFFF5F5F5),
+            surfaceContainer = Color(0xFF1C1C1C),
+            surfaceContainerHigh = Color(0xFF262626),
+            surfaceContainerHighest = Color(0xFF303030),
             surfaceContainerLow = surfaceLowCol,
             surfaceContainerLowest = surfaceLowestCol,
-            surfaceVariant = Color(0xFF231D42),
-            onSurfaceVariant = Color(0xFFBDB6DE),
+            surfaceVariant = Color(0xFF232323),
+            onSurfaceVariant = Color(0xFFB8B8B8),
 
-            outline = Color(0xFF7E76A8),
-            outlineVariant = Color(0xFF37315C),
+            outline = Color(0xFF8A8A8A),
+            outlineVariant = Color(0xFF333333),
 
-            inverseSurface = Color(0xFFEFEDFF),
-            inverseOnSurface = deepNavy,
-            inversePrimary = Color(0xFF0284C7),
+            inverseSurface = Color(0xFFF5F5F5),
+            inverseOnSurface = nearBlack,
+            inversePrimary = Color(0xFF1A1A1A),
             scrim = Color.Black,
         )
     }
 
     /**
-     * Tunvio Signature Light Scheme: deep sky-cyan primary and violet
-     * secondary over faintly navy-tinted near-white surfaces — the light
-     * side of the logo's cyan-to-violet ramp.
+     * Tunvio Signature Light Scheme (29 Nov 2026 identity): the light
+     * side of the black-and-white identity — near-black primary and
+     * greys over a near-white field.
      */
     fun buildTunvioLightScheme(liquidGlass: Boolean = false): ColorScheme {
-        val cyan = Color(0xFF0284C7)
-        val violet = Color(0xFF6D28D9)
-        val deepNavy = Color(0xFF12101F)
+        val ink = Color(0xFF111111)
 
         return lightColorScheme(
-            primary = cyan,
+            primary = ink,
             onPrimary = Color.White,
-            primaryContainer = Color(0xFFD8F1FD),
-            onPrimaryContainer = Color(0xFF062A3D),
+            primaryContainer = Color(0xFFE2E2E2),
+            onPrimaryContainer = ink,
 
-            secondary = violet,
+            secondary = Color(0xFF3D3D3D),
             onSecondary = Color.White,
-            secondaryContainer = Color(0xFFE9E2FF),
-            onSecondaryContainer = Color(0xFF240A52),
+            secondaryContainer = Color(0xFFE8E8E8),
+            onSecondaryContainer = Color(0xFF1A1A1A),
 
-            tertiary = Color(0xFF7C3AED),
+            tertiary = Color(0xFF5A5A5A),
             onTertiary = Color.White,
-            tertiaryContainer = Color(0xFFEFE7FF),
-            onTertiaryContainer = Color(0xFF2B0A54),
+            tertiaryContainer = Color(0xFFEFEFEF),
+            onTertiaryContainer = Color(0xFF222222),
 
             error = Color(0xFFBA1A1A),
             errorContainer = Color(0xFFFFDAD6),
             onErrorContainer = Color(0xFF410002),
             onError = Color.White,
 
-            background = Color(0xFFF8F9FF),
-            onBackground = deepNavy,
-            surface = Color(0xFFF8F9FF),
-            onSurface = deepNavy,
-            surfaceContainer = Color(0xFFE9E8F6),
-            surfaceContainerHigh = Color(0xFFDFDDF0),
-            surfaceContainerHighest = Color(0xFFD2CFEA),
-            surfaceContainerLow = Color(0xFFF1F0FA),
+            background = Color(0xFFFAFAFA),
+            onBackground = ink,
+            surface = Color(0xFFFAFAFA),
+            onSurface = ink,
+            surfaceContainer = Color(0xFFEEEEEE),
+            surfaceContainerHigh = Color(0xFFE6E6E6),
+            surfaceContainerHighest = Color(0xFFDEDEDE),
+            surfaceContainerLow = Color(0xFFF3F3F3),
             surfaceContainerLowest = Color.White,
-            surfaceVariant = Color(0xFFE4E2F2),
-            onSurfaceVariant = Color(0xFF45415E),
+            surfaceVariant = Color(0xFFE8E8E8),
+            onSurfaceVariant = Color(0xFF4A4A4A),
 
-            outline = Color(0xFF6F6A8C),
-            outlineVariant = Color(0xFFC9C5DE),
+            outline = Color(0xFF7A7A7A),
+            outlineVariant = Color(0xFFD4D4D4),
 
-            inverseSurface = deepNavy,
-            inverseOnSurface = Color(0xFFEFEDFF),
-            inversePrimary = Color(0xFF4CC9F0),
+            inverseSurface = ink,
+            inverseOnSurface = Color(0xFFF5F5F5),
+            inversePrimary = Color.White,
             scrim = Color.Black,
         )
     }

@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -85,6 +87,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,11 +123,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunvio.data.generate.GeneratedTrack
+import app.tunvio.data.localmusic.LocalFolderGrouping
 import app.tunvio.data.playlist.LIKED_SONGS_MODE
 import app.tunvio.data.playlist.LOCAL_SONGS_MODE
 import app.tunvio.data.generate.isLocalFile
@@ -154,6 +161,9 @@ enum class PlaylistTrackSort(val labelRes: Int) {
     ARTIST(app.tunvio.R.string.pd_sort_artist),
     PLAY_TIME(app.tunvio.R.string.pd_sort_playtime),
 }
+
+/** Browse modes of the built-in "Local songs" playlist (other playlists ignore this). */
+enum class LocalBrowseMode { ALL, FOLDERS, RECENT }
 
 /**
  * Remembers each playlist's last track sort (key = playlist id), so leaving
@@ -257,24 +267,57 @@ fun PlaylistDetailScreen(
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
 
-    val displayTracks = remember(playlist.tracks, currentSort, sortAscending, searchQuery) {
-        val sorted = when (currentSort) {
-            PlaylistTrackSort.CUSTOM -> if (sortAscending) playlist.tracks else playlist.tracks.reversed()
-            PlaylistTrackSort.DATE_ADDED -> if (sortAscending) playlist.tracks else playlist.tracks.reversed()
+    // Local songs browser state (only used when playlist.mode == LOCAL_SONGS_MODE):
+    // All songs / Folders / Recently added. Folder groups come from the import
+    // origins recorded by LocalMusicLibrary; "recently added" orders by the
+    // local files' mtime (for imported copies: when they were copied in).
+    val isLocalPlaylist = playlist.mode == LOCAL_SONGS_MODE
+    var localBrowseMode by remember(playlistId) { mutableStateOf(LocalBrowseMode.ALL) }
+    var selectedLocalFolder by remember(playlistId) { mutableStateOf<String?>(null) }
+    val localOrigins by localSongsViewModel.origins.collectAsStateWithLifecycle()
+    val localFolderGroups = remember(playlist.tracks, localOrigins, isLocalPlaylist) {
+        if (isLocalPlaylist) LocalFolderGrouping.group(playlist.tracks, localOrigins) else emptyList()
+    }
+    var localMtimes by remember(playlistId) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    LaunchedEffect(playlist.tracks, isLocalPlaylist) {
+        if (isLocalPlaylist) {
+            localMtimes = withContext(Dispatchers.IO) {
+                playlist.tracks.mapNotNull { track ->
+                    val path = track.url.removePrefix("file://")
+                    if (path.startsWith("/")) path to File(path).lastModified() else null
+                }.toMap()
+            }
+        }
+    }
+    // The track set the sort/search below operates on: the whole playlist, or
+    // one folder of it while browsing inside that folder.
+    val baseTracks = when {
+        !isLocalPlaylist -> playlist.tracks
+        localBrowseMode == LocalBrowseMode.FOLDERS && selectedLocalFolder != null ->
+            localFolderGroups.firstOrNull { it.name == selectedLocalFolder }?.tracks ?: playlist.tracks
+        else -> playlist.tracks
+    }
+
+    val displayTracks = remember(baseTracks, currentSort, sortAscending, searchQuery, isLocalPlaylist, localBrowseMode, localMtimes) {
+        val sorted = if (isLocalPlaylist && localBrowseMode == LocalBrowseMode.RECENT) {
+            LocalFolderGrouping.byRecentlyAdded(baseTracks) { path -> localMtimes[path] ?: 0L }
+        } else when (currentSort) {
+            PlaylistTrackSort.CUSTOM -> if (sortAscending) baseTracks else baseTracks.reversed()
+            PlaylistTrackSort.DATE_ADDED -> if (sortAscending) baseTracks else baseTracks.reversed()
             PlaylistTrackSort.NAME -> if (sortAscending) {
-                playlist.tracks.sortedBy { it.name.lowercase() }
+                baseTracks.sortedBy { it.name.lowercase() }
             } else {
-                playlist.tracks.sortedByDescending { it.name.lowercase() }
+                baseTracks.sortedByDescending { it.name.lowercase() }
             }
             PlaylistTrackSort.ARTIST -> if (sortAscending) {
-                playlist.tracks.sortedBy { it.artist.lowercase() }
+                baseTracks.sortedBy { it.artist.lowercase() }
             } else {
-                playlist.tracks.sortedByDescending { it.artist.lowercase() }
+                baseTracks.sortedByDescending { it.artist.lowercase() }
             }
             PlaylistTrackSort.PLAY_TIME -> if (sortAscending) {
-                playlist.tracks.sortedBy { it.playcount ?: it.listeners ?: 0L }
+                baseTracks.sortedBy { it.playcount ?: it.listeners ?: 0L }
             } else {
-                playlist.tracks.sortedByDescending { it.playcount ?: it.listeners ?: 0L }
+                baseTracks.sortedByDescending { it.playcount ?: it.listeners ?: 0L }
             }
         }
         if (searchQuery.isNotBlank()) {
@@ -299,11 +342,14 @@ fun PlaylistDetailScreen(
         edgeScrollJob = null
     }
     // Permanent reorder only makes sense on the stored order: Custom (ascending)
-    // on a local playlist with the lock opened.
+    // on a local playlist with the lock opened. moveTrack() takes DISPLAY
+    // indices, so reorder also stays off while the Local songs list is
+    // folder-filtered or recency-sorted (display order != stored order there).
     val reorderEnabled = !isReorderLocked &&
         !playlist.isYouTubeOnly &&
         currentSort == PlaylistTrackSort.CUSTOM &&
-        sortAscending
+        sortAscending &&
+        (!isLocalPlaylist || (localBrowseMode == LocalBrowseMode.ALL && selectedLocalFolder == null))
     // Stable content keys aligned to the DISPLAYED order (not playlist.tracks
     // order) so animateItem() never sees duplicate or shifting keys at the
     // scroll edge. The old code built keys from playlist.tracks but consumed
@@ -674,6 +720,36 @@ fun PlaylistDetailScreen(
                         }
                     }
 
+                    if (isLocalPlaylist && playlist.tracks.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LocalBrowseMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = localBrowseMode == mode,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        localBrowseMode = mode
+                                        if (mode == LocalBrowseMode.FOLDERS) selectedLocalFolder = null
+                                    },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                when (mode) {
+                                                    LocalBrowseMode.ALL -> app.tunvio.R.string.local_browse_all
+                                                    LocalBrowseMode.FOLDERS -> app.tunvio.R.string.local_browse_folders
+                                                    LocalBrowseMode.RECENT -> app.tunvio.R.string.local_browse_recent
+                                                },
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+
                     AnimatedVisibility(
                         visible = isSearchActive,
                         enter = expandVertically() + fadeIn(),
@@ -709,8 +785,27 @@ fun PlaylistDetailScreen(
                 }
             }
 
-            // Track items
-            if (displayTracks.isEmpty()) {
+            // Track items (or, in Local songs > Folders with no folder picked,
+            // the folder list itself).
+            val showFolderList = isLocalPlaylist &&
+                localBrowseMode == LocalBrowseMode.FOLDERS &&
+                selectedLocalFolder == null
+            if (showFolderList) {
+                items(
+                    items = localFolderGroups,
+                    key = { group -> "local_folder:${group.name}" },
+                    contentType = { "local_folder" },
+                ) { group ->
+                    LocalFolderRow(
+                        name = group.name,
+                        trackCount = group.tracks.size,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            selectedLocalFolder = group.name
+                        },
+                    )
+                }
+            } else if (displayTracks.isEmpty()) {
                 item(key = "empty_tracks", contentType = "empty") {
                     Box(
                         modifier = Modifier
@@ -730,7 +825,47 @@ fun PlaylistDetailScreen(
                     }
                 }
             } else {
-                if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1) {
+                if (isLocalPlaylist && localBrowseMode == LocalBrowseMode.FOLDERS && selectedLocalFolder != null) {
+                    item(key = "local_folder_header", contentType = "local_folder_header") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                        ) {
+                            IconButton(onClick = { selectedLocalFolder = null }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(app.tunvio.R.string.local_folder_back_cd),
+                                )
+                            }
+                            Icon(
+                                Icons.Filled.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    selectedLocalFolder.orEmpty(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    stringResource(app.tunvio.R.string.local_folder_track_count, displayTracks.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1 &&
+                    (!isLocalPlaylist || localBrowseMode == LocalBrowseMode.ALL)
+                ) {
                     item(key = "reorder_sort_hint", contentType = "hint") {
                         Text(
                             stringResource(app.tunvio.R.string.pd_reorder_hint),
@@ -1352,6 +1487,50 @@ fun PlaylistDetailScreen(
             onDeleteScrobble = { name, artist -> viewModel.deleteScrobble(name, artist) },
             onRefreshArtwork = { viewModel.refreshArtwork(track.name, track.artist) },
         )
+    }
+}
+
+/** One folder in the Local songs folder browser (name + song count, tap to open). */
+@Composable
+private fun LocalFolderRow(
+    name: String,
+    trackCount: Int,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Icon(
+                Icons.Filled.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    stringResource(app.tunvio.R.string.local_folder_track_count, trackCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

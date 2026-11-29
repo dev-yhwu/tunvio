@@ -57,6 +57,8 @@ class LocalSongsViewModel @Inject constructor(
 ) : ViewModel() {
     val importState: StateFlow<ImportState> = library.state
     val folders: StateFlow<List<Uri>> = library.folders
+    /** Copied-file path -> source folder label, for the folder browser. */
+    val origins: StateFlow<Map<String, String>> = library.origins
 
     private val _storageBytes = MutableStateFlow(0L)
     val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()

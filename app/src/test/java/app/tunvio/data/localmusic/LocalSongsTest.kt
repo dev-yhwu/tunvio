@@ -75,6 +75,64 @@ class LocalSongsTest {
     }
 
     @Test
+    fun garbledTagTitlesFallBackToFileName() {
+        // Title tag that just repeats the file name (with or without extension) is garbled.
+        assertThat(LocalMusicNaming.cleanTagTitle("01 - Daft Punk - One More Time.flac", "01 - Daft Punk - One More Time.flac")).isNull()
+        assertThat(LocalMusicNaming.cleanTagTitle("01 - Daft Punk - One More Time", "01 - Daft Punk - One More Time.flac")).isNull()
+        assertThat(LocalMusicNaming.cleanTagTitle("/storage/emulated/0/Music/Song.mp3", "Song.mp3")).isNull()
+        assertThat(LocalMusicNaming.cleanTagTitle(null, "x.mp3")).isNull()
+        assertThat(LocalMusicNaming.cleanTagTitle("  ", "x.mp3")).isNull()
+        // A different file name as title keeps its de-extended form.
+        assertThat(LocalMusicNaming.cleanTagTitle("Song.mp3", "Other Name.flac")).isEqualTo("Song")
+        // Real titles pass through untouched, dots and all.
+        assertThat(LocalMusicNaming.cleanTagTitle("One More Time", "x.flac")).isEqualTo("One More Time")
+        assertThat(LocalMusicNaming.cleanTagTitle("B.Y.O.B", "x.mp3")).isEqualTo("B.Y.O.B")
+    }
+
+    @Test
+    fun garbledTagArtistsAreDropped() {
+        assertThat(LocalMusicNaming.cleanTagArtist("x.mp3", "x.mp3")).isNull()
+        assertThat(LocalMusicNaming.cleanTagArtist("/storage/emulated/0/Music", "x.mp3")).isNull()
+        assertThat(LocalMusicNaming.cleanTagArtist(null, "x.mp3")).isNull()
+        assertThat(LocalMusicNaming.cleanTagArtist("Daft Punk", "x.flac")).isEqualTo("Daft Punk")
+    }
+
+    @Test
+    fun folderGroupingUsesOriginThenPath() {
+        val imported = GeneratedTrack(name = "A", artist = "x", url = "/data/user/0/app.tunvio/files/local_music/aa.flac")
+        val downloaded = GeneratedTrack(name = "B", artist = "x", url = "/storage/emulated/0/Music/Tunvio/b.mp3")
+        val legacy = GeneratedTrack(name = "C", artist = "x", url = "/storage/emulated/0/Music/KatMusic/c.mp3")
+        val stream = GeneratedTrack(name = "D", artist = "x", url = "")
+        val groups = LocalFolderGrouping.group(
+            listOf(imported, downloaded, legacy, stream),
+            origins = mapOf(imported.url to "Music/Albums"),
+        )
+        // Streaming tracks are excluded; folders sort A-Z.
+        assertThat(groups.map { it.name })
+            .containsExactly("Music/Albums", "Music/KatMusic", "Music/Tunvio")
+            .inOrder()
+        assertThat(groups.first { it.name == "Music/Albums" }.tracks).containsExactly(imported)
+        // No origin recorded: the flat import folder reads as one group.
+        assertThat(LocalFolderGrouping.folderNameFor(imported, emptyMap()))
+            .isEqualTo(LocalFolderGrouping.IMPORTED_LABEL)
+        assertThat(LocalFolderGrouping.folderNameForPath("/storage/emulated/0/Download/song.mp3"))
+            .isEqualTo("Download")
+        assertThat(LocalFolderGrouping.folderNameForPath("/storage/emulated/0/Music/Tunvio/Album/song.mp3"))
+            .isEqualTo("Album")
+    }
+
+    @Test
+    fun recentlyAddedSortsNewestFirstAndSinksUnknown() {
+        val a = GeneratedTrack(name = "A", artist = "x", url = "/a.mp3")
+        val b = GeneratedTrack(name = "B", artist = "x", url = "/b.mp3")
+        val c = GeneratedTrack(name = "C", artist = "x", url = "/c.mp3")
+        val mtimes = mapOf("/a.mp3" to 100L, "/b.mp3" to 300L)
+        assertThat(LocalFolderGrouping.byRecentlyAdded(listOf(a, b, c)) { mtimes[it] ?: 0L })
+            .containsExactly(b, a, c)
+            .inOrder()
+    }
+
+    @Test
     fun stableIdIsDeterministicAndDistinct() {
         val a = LocalMusicNaming.stableId("tree|doc:1")
         assertThat(a).hasLength(24)

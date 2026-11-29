@@ -85,7 +85,7 @@ fun SongShareCodeDialog(
                             )
                         }
                         Text(
-                            "KAT MUSIC · SONG CODE",
+                            "TUNVIO · SONG CODE",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFF21C4FF),
                             fontWeight = FontWeight.Bold,

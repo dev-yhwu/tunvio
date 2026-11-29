@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Tunvio deep navy: matches the TunvioTheme dark background
-         (PaletteBuilder.buildTunvioDarkScheme) so the system splash never
-         flashes a mismatched colour before Compose draws. -->
-    <color name="splash_background">#FF0B0A18</color>
+    <!-- Tunvio black identity (29 Nov 2026): pure black splash field,
+         matching the gothic-T logo tile and the near-black base theme,
+         so the system splash never flashes a mismatched colour before
+         Compose draws. -->
+    <color name="splash_background">#FF000000</color>
 
-    <!-- Adaptive-icon background: the Tunvio wave tile's own navy, so the
-         icon field is seamless edge to edge. -->
-    <color name="ic_launcher_background">#FF161233</color>
+    <!-- Adaptive-icon background: pure black, the logo tile's own field,
+         so the icon is seamless edge to edge. -->
+    <color name="ic_launcher_background">#FF000000</color>
 </resources>

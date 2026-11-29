@@ -852,14 +852,14 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
     }
 
     Box(
-        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF0B0A18)),
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF000000)),
         contentAlignment = Alignment.Center,
     ) {
         // Tunvio startup: no brand-sting video (the upstream clip was the
         // KatMusic emblem). The static Tunvio lockup below IS the splash —
         // videoFinished starts true so the lockup animation runs immediately.
 
-        // A quiet violet bloom bridges the held frame and the static lockup.
+        // A quiet white bloom bridges the held frame and the static lockup.
         Box(
             modifier = Modifier
                 .size(300.dp)
@@ -872,8 +872,8 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
                 .background(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
                         colors = listOf(
-                            androidx.compose.ui.graphics.Color(0x404CC9F0L),
-                            androidx.compose.ui.graphics.Color(0x004CC9F0L),
+                            androidx.compose.ui.graphics.Color(0x40FFFFFFL),
+                            androidx.compose.ui.graphics.Color(0x00FFFFFFL),
                         ),
                     ),
                     shape = androidx.compose.foundation.shape.CircleShape,
@@ -892,7 +892,7 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
             ) {
                 androidx.compose.foundation.Image(
-                    painter = painterResource(app.tunvio.R.drawable.ic_launcher_logo),
+                    painter = painterResource(app.tunvio.R.drawable.tunvio_logo),
                     contentDescription = "Tunvio logo",
                     modifier = Modifier
                         .size(88.dp)
@@ -918,8 +918,8 @@ private fun LaunchGate(onAnimationFinished: () -> Unit) {
                                 brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
                                     colors = listOf(
                                         androidx.compose.ui.graphics.Color.Transparent,
-                                        androidx.compose.ui.graphics.Color(0xFF4CC9F0),
-                                        androidx.compose.ui.graphics.Color(0xFF8B5CF6),
+                                        androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+                                        androidx.compose.ui.graphics.Color(0xFF8A8A8A),
                                         androidx.compose.ui.graphics.Color.Transparent,
                                     ),
                                 ),

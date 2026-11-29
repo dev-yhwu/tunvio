@@ -907,7 +907,7 @@ private fun GalleryArtworkPresentation(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "KATMUSIC ARCHIVE",
+                        "TUNVIO ARCHIVE",
                         color = Color(0xFF34363B),
                         style = MaterialTheme.typography.labelSmall,
                         letterSpacing = 1.8.sp,
@@ -1315,7 +1315,7 @@ private fun CassetteDeckPlayer(
                     )
                 }
                 Text(
-                    if (state.isPlaying) "KATMUSIC  •  PLAYING" else "KATMUSIC  •  PAUSED",
+                    if (state.isPlaying) "TUNVIO  •  PLAYING" else "TUNVIO  •  PAUSED",
                     color = Color.White.copy(alpha = 0.88f),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
@@ -1404,7 +1404,7 @@ private fun PlayerStyleHeader(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "KATMUSIC",
+                "TUNVIO",
                 color = Color.White.copy(alpha = 0.42f),
                 style = MaterialTheme.typography.labelSmall,
                 letterSpacing = 2.2.sp,

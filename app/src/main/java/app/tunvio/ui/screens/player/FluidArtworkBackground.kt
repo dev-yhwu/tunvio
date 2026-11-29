@@ -37,7 +37,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import app.tunvio.playback.PlayableTrack
@@ -198,12 +198,18 @@ private suspend fun loadTexture(context: Context, url: String, preBlur: Boolean 
         .size(TEXTURE_PX)
         .allowHardware(false)
         .build()
-    val loader = ImageLoader(context)
-    val result = runCatching { loader.execute(request) }.getOrNull()
+    // Use the app's shared Coil loader (29 Nov 2026): this used to build a
+    // fresh ImageLoader on every track change, each with its own memory
+    // cache — pointless churn and memory pressure exactly at switch time.
+    val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
     var bitmap = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
+    if (bitmap.isRecycled) return@withContext null
 
     if (preBlur) {
-        bitmap = FastBlur.blurArtwork(bitmap, radius = 18, maxDimension = 64)
+        // A blur failure (incl. OOM on a weak device) falls back to the
+        // unblurred texture instead of escaping and killing the player.
+        bitmap = runCatching { FastBlur.blurArtwork(bitmap, radius = 18, maxDimension = 64) }
+            .getOrDefault(bitmap)
     }
 
     synchronized(textureCache) {
