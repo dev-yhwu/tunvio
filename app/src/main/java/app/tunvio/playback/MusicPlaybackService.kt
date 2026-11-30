@@ -970,6 +970,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, track?.title.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, track?.artist.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, track?.album.orEmpty())
+                    // DISPLAY_* are the fields several OEM media cards
+                    // (MIUI/HyperOS control-center card and its notch pill,
+                    // ColorOS, One UI) actually render from; a session that
+                    // only carries TITLE/ARTIST can be listed as a bare,
+                    // art-less entry or skipped by those cards entirely.
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, track?.title.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, track?.artist.orEmpty())
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION, track?.album.orEmpty())
                     .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, artUri)
                     .putString(MediaMetadataCompat.METADATA_KEY_ART_URI, artUri)
                     .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON_URI, artUri)

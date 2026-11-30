@@ -261,7 +261,17 @@ class DiscordIpcTransport private constructor(
             // Phase 2: handshake off the main thread.
             val rpcService = IDiscordRpcService.Stub.asInterface(bound.binder)
             val callback = object : IDiscordRpcCallback.Stub() {
-                override fun onFrame(frame: String?) {}
+                override fun onFrame(frame: String?) {
+                    // Discord answers a rejected SET_ACTIVITY with an ERROR
+                    // frame on this callback. Ignoring frames entirely (the
+                    // old behaviour) made a payload Discord refused look
+                    // identical to one it accepted — v1.5.0's invalid button
+                    // URL was silently discarded this way. Surface refusals
+                    // so a card that never renders is diagnosable in logcat.
+                    if (frame != null && frame.contains("\"ERROR\"")) {
+                        Log.w(TAG, "Discord RPC frame: $frame")
+                    }
+                }
                 override fun onClose(code: Int, message: String?) {
                     Log.d(TAG, "Discord RPC closed: $code - $message")
                 }

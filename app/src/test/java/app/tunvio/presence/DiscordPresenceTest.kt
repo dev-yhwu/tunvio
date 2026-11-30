@@ -152,21 +152,25 @@ class DiscordPresenceTest {
     }
 
     @Test
-    fun buttonsOpenTheTrackAndTheProject() {
-        val buttons = DiscordPresence.buildActivity(state(), NOW_MS)["buttons"]!!.jsonArray
-        assertEquals(2, buttons.size)
-        assertEquals("Listen On Tunvio", buttons[0].jsonObject["label"]?.jsonPrimitive?.content)
-        assertEquals(
-            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-            buttons[0].jsonObject["url"]?.jsonPrimitive?.content,
-        )
-        assertEquals("Get Tunvio", buttons[1].jsonObject["label"]?.jsonPrimitive?.content)
-        assertEquals(DiscordPresence.PROJECT_URL, buttons[1].jsonObject["url"]?.jsonPrimitive?.content)
-
-        // No video id (a local/downloaded file): the first button has nowhere
-        // to deep-link, so it falls back to the releases page.
-        val local = DiscordPresence.buildActivity(state(track = track(videoId = null)), NOW_MS)["buttons"]!!.jsonArray
-        assertEquals(DiscordPresence.RELEASES_URL, local[0].jsonObject["url"]?.jsonPrimitive?.content)
+    fun buttonsAreHttpsOnlySoDiscordAcceptsTheCard() {
+        // Regression guard for the v1.5.0 outage: Discord refuses the WHOLE
+        // activity when any button URL is not http(s). v1.5.0 shipped a
+        // "tunvio://play" deep link here and presence vanished entirely.
+        // Every button URL must therefore stay https, for streaming and
+        // local tracks alike.
+        for (activity in listOf(
+            DiscordPresence.buildActivity(state(), NOW_MS),
+            DiscordPresence.buildActivity(state(track = track(videoId = null)), NOW_MS),
+        )) {
+            val buttons = activity["buttons"]!!.jsonArray
+            assertEquals(1, buttons.size)
+            assertEquals("Get Tunvio", buttons[0].jsonObject["label"]?.jsonPrimitive?.content)
+            assertEquals(DiscordPresence.RELEASES_URL, buttons[0].jsonObject["url"]?.jsonPrimitive?.content)
+            for (button in buttons) {
+                val url = button.jsonObject["url"]!!.jsonPrimitive.content
+                assertTrue("button URL must be https, was $url", url.startsWith("https://"))
+            }
+        }
     }
 
     // ---- Timestamps -------------------------------------------------------

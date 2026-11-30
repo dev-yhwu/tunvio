@@ -29,8 +29,7 @@ import kotlinx.serialization.json.putJsonArray
  *   │art │  Artist                   <- state, first line
  *   └────┘   · Hi-Res Lossless · 24-bit · 96 kHz    <- state, second line
  *           ▁▁▁▁▁▁ 1:04 / 3:47       <- from the timestamps
- *   [ Listen On KatMusic ]           <- opens the track
- *   [ Get KatMusic ]                 <- opens this project's releases
+ *   [ Get Tunvio ]                   <- opens this project's releases
  * ```
  *
  * One cover art only: no small_image/small_text play/pause badge is ever sent.
@@ -58,12 +57,18 @@ object DiscordPresence {
     const val PROJECT_URL = "https://github.com/dev-yhwu/tunvio"
     const val RELEASES_URL = "$PROJECT_URL/releases/latest"
 
-    /** Deep link that opens Tunvio itself (the `tunvio` scheme + `play`
-     *  host are registered in the manifest). The "Listen On Tunvio"
-     *  presence button must land in the app — it previously opened the
-     *  track's YouTube page, which Anmol flagged on 29 Nov 2026. */
-    const val APP_PLAY_URL = "tunvio://play"
-    const val DEFAULT_BUTTON_1 = "Listen On Tunvio"
+    /**
+     * Why there is no "Listen On Tunvio" deep-link button any more:
+     * Discord validates every button URL in a SET_ACTIVITY payload and
+     * refuses the WHOLE activity when one is not http(s). v1.5.0 pointed
+     * this button at the app's `tunvio://play` deep link; Discord rejected
+     * every frame, so the card stopped appearing entirely (the transport
+     * never reads Discord's error frames, so pushes looked successful).
+     * A custom scheme can therefore never open the app from a presence
+     * button — only an https App Link on a Tunvio-owned domain could, and
+     * that does not exist yet. Until it does, the card carries the one
+     * button Discord accepts and users expect: the download page.
+     */
     const val DEFAULT_BUTTON_2 = "Get Tunvio"
 
     /** Discord truncates nothing for us: over-long fields are dropped. */
@@ -254,15 +259,9 @@ object DiscordPresence {
                 put("large_text", if (album.isEmpty()) title else clip(album))
             })
             putJsonArray("buttons") {
-                // "Listen On Tunvio" opens the app via its tunvio://play
-                // deep link — never the track's YouTube URL (that was the
-                // old behaviour Anmol reported: the button named Tunvio
-                // landed on YouTube). "Get Tunvio" goes to the latest
-                // release page of the renamed repo.
-                add(buildJsonObject {
-                    put("label", DEFAULT_BUTTON_1)
-                    put("url", APP_PLAY_URL)
-                })
+                // https only — see the note on DEFAULT_BUTTON_2. A single
+                // "Get Tunvio" button to the latest release; a non-https
+                // URL here makes Discord discard the entire activity.
                 add(buildJsonObject {
                     put("label", DEFAULT_BUTTON_2)
                     put("url", RELEASES_URL)
