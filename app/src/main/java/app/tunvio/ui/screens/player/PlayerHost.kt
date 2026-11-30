@@ -1310,7 +1310,11 @@ private fun MiniPlayer(
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
             )
-            .padding(horizontal = 14.dp)
+            // 16dp side edges, matching the nav dock's own horizontal
+            // padding, so the mini-player and the dock read as one
+            // stacked cluster with shared edges instead of two pills
+            // floating at slightly different widths.
+            .padding(horizontal = 16.dp)
             .padding(bottom = if (isTablet && edgeToEdge) 14.dp else bottomPadding)
             .widthIn(max = 680.dp)
             .fillMaxWidth()

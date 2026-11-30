@@ -32,6 +32,12 @@ class SongPlayStatsRepository @Inject constructor(
         val existing = dao.find(key)
         dao.upsert(
             (existing ?: SongPlayStatsEntity(trackKey = key, title = title, artist = artist)).copy(
+                // Always refresh the display metadata from the latest
+                // play: a row first written with a truncated or
+                // source-variant title must heal, never stay blank or
+                // stale — the stats detail renders exactly these fields.
+                title = title,
+                artist = artist,
                 videoId = videoId ?: existing?.videoId,
                 artworkUrl = artworkUrl ?: existing?.artworkUrl,
                 totalPlayTimeMs = (existing?.totalPlayTimeMs ?: 0L) + listenedMs,
@@ -48,6 +54,8 @@ class SongPlayStatsRepository @Inject constructor(
         val existing = dao.find(key)
         dao.upsert(
             (existing ?: SongPlayStatsEntity(trackKey = key, title = title, artist = artist)).copy(
+                title = title,
+                artist = artist,
                 videoId = videoId ?: existing?.videoId,
                 skipCount = (existing?.skipCount ?: 0) + 1,
                 lastPlayedAtMillis = System.currentTimeMillis(),

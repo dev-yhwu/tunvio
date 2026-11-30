@@ -269,6 +269,9 @@ fun KatMusicNavHost(
                 onContinueAsGuest = {
                     authViewModel.continueAsGuest()
                 },
+                onGuestNameSubmitted = { name ->
+                    authViewModel.continueAsGuest(name)
+                },
                 onRestoreBackupAndSignIn = authViewModel::restoreBackupOnly,
                 onDismissError = authViewModel::dismissError,
                 errorMessage = restoreError,
@@ -288,6 +291,18 @@ fun KatMusicNavHost(
         // nav controller, so they can pop back cleanly and (on log out /
         // clear session) return all the way to Login.
         composable(Screen.MainShell.route) {
+            // One-time backend guest-name prompt for existing installs:
+            // users who entered as guests before the backend existed have
+            // no backend user yet — ask once, here, and never again
+            // (answering or skipping both persist the decision).
+            val shellAuthViewModel: AuthViewModel = hiltViewModel()
+            val needsGuestName by shellAuthViewModel.needsGuestNamePrompt.collectAsStateWithLifecycle()
+            if (needsGuestName) {
+                app.tunvio.ui.screens.auth.GuestNameDialog(
+                    onSubmit = shellAuthViewModel::submitGuestName,
+                    onSkip = shellAuthViewModel::skipGuestNamePrompt,
+                )
+            }
             MainShell(
                 onOpenSettings = {
                     navController.navigate(Screen.Settings.route) { launchSingleTop = true }

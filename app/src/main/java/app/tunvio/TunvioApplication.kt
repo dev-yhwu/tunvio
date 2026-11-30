@@ -32,6 +32,8 @@ class TunvioApplication : Application(), ImageLoaderFactory {
     @Inject lateinit var likedSongsManager: dagger.Lazy<app.tunvio.data.playlist.LikedSongsManager>
     @Inject lateinit var trackDownloadManager: dagger.Lazy<app.tunvio.data.download.TrackDownloadManager>
     @Inject lateinit var discordPresenceManager: dagger.Lazy<app.tunvio.data.presence.DiscordPresenceManager>
+    @Inject lateinit var listeningReporter: dagger.Lazy<app.tunvio.data.backend.ListeningReporter>
+    @Inject lateinit var librarySyncManager: dagger.Lazy<app.tunvio.data.backend.LibrarySyncManager>
     @Inject lateinit var appLocaleManager: dagger.Lazy<app.tunvio.util.AppLocaleManager>
 
     override fun attachBaseContext(base: Context) {
@@ -131,6 +133,23 @@ class TunvioApplication : Application(), ImageLoaderFactory {
             delay(OPTIONAL_STARTUP_DELAY_MS)
             runCatching { discordPresenceManager.get().start() }
                 .onFailure { app.tunvio.diagnostics.AppLog.e("TunvioStartup", "Discord presence startup disabled", it) }
+        }
+        // Tunvio backend listening stats (no-ops until the user has given
+        // a guest name; registration retries here on every launch).
+        // Observes playback state only; it can never affect audio
+        // delivery, and every failure stays contained here.
+        applicationScope.launch {
+            delay(OPTIONAL_STARTUP_DELAY_MS)
+            runCatching { listeningReporter.get().start() }
+                .onFailure { app.tunvio.diagnostics.AppLog.e("TunvioStartup", "Listening reporter startup disabled", it) }
+        }
+        // Tunvio backend library sync (likes + playlists; no-ops until
+        // registered, silent on any failure). Observes the playlist
+        // repository only; it can never affect playback.
+        applicationScope.launch {
+            delay(OPTIONAL_STARTUP_DELAY_MS)
+            runCatching { librarySyncManager.get().start() }
+                .onFailure { app.tunvio.diagnostics.AppLog.e("TunvioStartup", "Library sync startup disabled", it) }
         }
         // A widget is a separate RemoteViews surface, so it needs an explicit
         // refresh whenever KatMusic's live theme changes. The widget's palette

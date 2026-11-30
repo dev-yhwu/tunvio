@@ -80,6 +80,7 @@ class PlaylistViewModel @Inject constructor(
     private val routeNavigator: app.tunvio.ui.navigation.AppRouteNavigator,
     private val localMusicLibrary: app.tunvio.data.localmusic.LocalMusicLibrary,
     private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository,
+    private val backendPreferences: app.tunvio.data.backend.BackendPreferences,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlaylistUiState())
@@ -87,6 +88,12 @@ class PlaylistViewModel @Inject constructor(
 
     val syncedPlaylistIds: StateFlow<Set<Long>?> = ytMusicPreferences.syncedPlaylistIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Backend share tokens per playlist id (string form), from the
+     *  library sync. Empty until the backend hands tokens back; the
+     *  detail screen shows its Share link row only for ids present. */
+    val shareTokens: StateFlow<Map<String, String>> = backendPreferences.shareTokens
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun toggleYtSync(playlistId: Long) {
         viewModelScope.launch {

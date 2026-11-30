@@ -64,8 +64,8 @@ android {
         applicationId = "app.tunvio"
         minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
         targetSdk = 35
-        versionCode = 108
-        versionName = "1.7.0"
+        versionCode = 109
+        versionName = "1.8.0"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
             ndk {
@@ -353,6 +353,10 @@ dependencies {
 
     // Unit Testing dependencies
     testImplementation("junit:junit:4.13.2")
+    // Real org.json on the unit-test classpath (the android.jar stub's
+    // methods are no-ops under returnDefaultValues): BackendPayloadsTest
+    // asserts on the actual wire format.
+    testImplementation("org.json:json:20240303")
     testImplementation("com.google.truth:truth:1.4.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
     testImplementation("io.mockk:mockk:1.13.10")

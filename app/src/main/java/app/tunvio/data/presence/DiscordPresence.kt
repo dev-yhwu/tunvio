@@ -29,7 +29,7 @@ import kotlinx.serialization.json.putJsonArray
  *   │art │  Artist                   <- state, first line
  *   └────┘   · Hi-Res Lossless · 24-bit · 96 kHz    <- state, second line
  *           ▁▁▁▁▁▁ 1:04 / 3:47       <- from the timestamps
- *   [ Get Tunvio ]                   <- opens this project's releases
+ *   [ Download Tunvio ]              <- opens the TunvioMusic website
  * ```
  *
  * One cover art only: no small_image/small_text play/pause badge is ever sent.
@@ -58,6 +58,13 @@ object DiscordPresence {
     const val RELEASES_URL = "$PROJECT_URL/releases/latest"
 
     /**
+     * The TunvioMusic website — the presence button's destination, so
+     * anyone who sees the card can get the app. ONE constant on purpose:
+     * if the site's final deployed URL differs, flip this single line.
+     */
+    const val TUNVIO_WEBSITE_URL = "https://tunviomusic.vercel.app"
+
+    /**
      * Why there is no "Listen On Tunvio" deep-link button any more:
      * Discord validates every button URL in a SET_ACTIVITY payload and
      * refuses the WHOLE activity when one is not http(s). v1.5.0 pointed
@@ -65,11 +72,11 @@ object DiscordPresence {
      * every frame, so the card stopped appearing entirely (the transport
      * never reads Discord's error frames, so pushes looked successful).
      * A custom scheme can therefore never open the app from a presence
-     * button — only an https App Link on a Tunvio-owned domain could, and
-     * that does not exist yet. Until it does, the card carries the one
-     * button Discord accepts and users expect: the download page.
+     * button — only an https App Link on a Tunvio-owned domain could.
+     * The card instead carries the one button Discord accepts and users
+     * expect: "Download Tunvio", opening the website above.
      */
-    const val DEFAULT_BUTTON_2 = "Get Tunvio"
+    const val DEFAULT_BUTTON_2 = "Download Tunvio"
 
     /** Discord truncates nothing for us: over-long fields are dropped. */
     const val MAX_FIELD = 120
@@ -260,11 +267,11 @@ object DiscordPresence {
             })
             putJsonArray("buttons") {
                 // https only — see the note on DEFAULT_BUTTON_2. A single
-                // "Get Tunvio" button to the latest release; a non-https
+                // "Download Tunvio" button to the website; a non-https
                 // URL here makes Discord discard the entire activity.
                 add(buildJsonObject {
                     put("label", DEFAULT_BUTTON_2)
-                    put("url", RELEASES_URL)
+                    put("url", TUNVIO_WEBSITE_URL)
                 })
             }
             put("instance", JsonPrimitive(true))

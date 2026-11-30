@@ -606,7 +606,10 @@ private fun FloatingNavBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        val searchSize = 56.dp
+        // Same height as the expanded capsule (64dp): the search circle
+        // and the tab pill read as one dock row of equal-height pieces
+        // instead of a big pill trailed by a smaller loose circle.
+        val searchSize = 64.dp
         val searchGap = 12.dp
         val capsuleBudget = (maxWidth - searchSize - searchGap).coerceAtLeast(48.dp)
         val tabWidth = (((capsuleBudget - 12.dp) / capsuleTabs.size).coerceAtMost(96.dp)).coerceAtLeast(48.dp)
@@ -742,7 +745,10 @@ private fun FloatingNavBar(
             Box(
                 modifier = Modifier
                     .width(searchSize * searchVisibility)
-                    .height(searchSize),
+                    // Track the capsule's own height morph (64 expanded /
+                    // 48 folded) so the invisible-when-folded search slot
+                    // never holds the dock row taller than the capsule.
+                    .height(capsuleHeight),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(

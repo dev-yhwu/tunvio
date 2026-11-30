@@ -10,8 +10,10 @@ import app.tunvio.data.repository.LastFmAuthCallbackCoordinator
 import app.tunvio.data.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -30,6 +32,8 @@ class AuthViewModel @Inject constructor(
     private val authCallback: LastFmAuthCallbackCoordinator,
     private val backupRepository: BackupRepository,
     private val sessionPreferences: app.tunvio.data.local.SessionPreferences,
+    private val backendPreferences: app.tunvio.data.backend.BackendPreferences,
+    private val backendClient: app.tunvio.data.backend.TunvioBackendClient,
 ) : ViewModel() {
 
     val authState: StateFlow<AuthState> = authRepository.authState
@@ -40,6 +44,25 @@ class AuthViewModel @Inject constructor(
      * Music connection or a Last.fm session.
      */
     val isGuestMode: StateFlow<Boolean> = sessionPreferences.guestMode
+
+    /**
+     * True when a guest-mode user still owes the one-time backend name
+     * prompt: already inside the app (existing install) but no backend
+     * user exists and the prompt was never answered or skipped. MainShell
+     * shows the dialog while this is true; both answering and skipping
+     * clear it permanently.
+     */
+    val needsGuestNamePrompt: StateFlow<Boolean> =
+        kotlinx.coroutines.flow.combine(
+            sessionPreferences.guestMode,
+            backendPreferences.account,
+        ) { guest, account ->
+            guest && !account.isRegistered && !account.namePromptDone
+        }.stateIn(
+            scope = viewModelScope,
+            started = kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            initialValue = false,
+        )
 
     private val _webAuthState = MutableStateFlow<WebAuthState>(WebAuthState.Idle)
     val webAuthState: StateFlow<WebAuthState> = _webAuthState.asStateFlow()
@@ -202,6 +225,48 @@ class AuthViewModel @Inject constructor(
     fun continueAsGuest() {
         viewModelScope.launch {
             runCatching { sessionPreferences.enterGuestMode() }
+        }
+    }
+
+    /**
+     * Guest entry with the username from the name dialog: the name is
+     * kept locally first (so a failed registration never loses it and
+     * never blocks entry), guest mode is entered immediately, and the
+     * backend registration runs fire-and-forget — if it fails (offline),
+     * the ListeningReporter's next-launch retry picks it up.
+     */
+    fun continueAsGuest(name: String) {
+        val trimmed = name.trim()
+        viewModelScope.launch {
+            if (trimmed.isNotEmpty()) {
+                runCatching { backendPreferences.saveGuestName(trimmed) }
+            } else {
+                runCatching { backendPreferences.markNamePromptDone() }
+            }
+            runCatching { sessionPreferences.enterGuestMode() }
+            if (trimmed.isNotEmpty()) {
+                runCatching { backendClient.ensureRegistered() }
+            }
+        }
+    }
+
+    /** MainShell's one-time prompt, answered: save the name and register. */
+    fun submitGuestName(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) {
+            skipGuestNamePrompt()
+            return
+        }
+        viewModelScope.launch {
+            runCatching { backendPreferences.saveGuestName(trimmed) }
+            runCatching { backendClient.ensureRegistered() }
+        }
+    }
+
+    /** MainShell's one-time prompt, skipped: never ask again. */
+    fun skipGuestNamePrompt() {
+        viewModelScope.launch {
+            runCatching { backendPreferences.markNamePromptDone() }
         }
     }
 

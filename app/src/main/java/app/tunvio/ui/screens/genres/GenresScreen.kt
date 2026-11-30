@@ -104,11 +104,15 @@ fun GenresScreen(
                     Modifier.fillMaxSize().safeHorizontalContentPadding(),
                     contentAlignment = Alignment.Center,
                 ) { app.tunvio.ui.components.LoadingPulse() }
-                state.stats.isEmpty() -> Box(
+                // Nothing at all yet: no genre data AND no recorded
+                // plays. (Previously this was the dead end a user with
+                // counted plays hit — the counter said 4, this screen
+                // said "no genre data", and the songs were nowhere.)
+                state.stats.isEmpty() && state.playedSongs.isEmpty() -> Box(
                     Modifier.fillMaxSize().safeHorizontalContentPadding(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(stringResource(R.string.ge_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.ge_empty_plays), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> LazyColumn(
                     contentPadding = PaddingValues(
@@ -120,6 +124,10 @@ fun GenresScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize().safeHorizontalContentPadding(),
                 ) {
+                    // Genre bars only when real genre data exists —
+                    // most local plays carry no genre (YouTube Music
+                    // items have none), so this block is often absent
+                    // and the played-songs list below is the detail.
                     items(state.stats, key = { it.name }) { stat ->
                         GenreBarRow(
                             name = stat.name,
@@ -127,6 +135,23 @@ fun GenresScreen(
                             onClick = { viewModel.openDetail(stat.name) },
                             modifier = Modifier.animateItem(),
                         )
+                    }
+                    if (state.playedSongs.isNotEmpty()) {
+                        item(key = "played_songs_header") {
+                            Text(
+                                stringResource(R.string.ge_played_songs),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = if (state.stats.isEmpty()) 0.dp else 10.dp),
+                            )
+                        }
+                        items(state.playedSongs, key = { "${it.title}|${it.artist}" }) { song ->
+                            PlayedSongRow(
+                                song = song,
+                                onClick = { viewModel.playPlayedSong(song) },
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
                     }
                 }
             }
@@ -289,6 +314,44 @@ private fun GenreDetailSheet(
             onDismiss = { menuTrack = null },
             onExploreGenre = onExploreGenre,
         )
+    }
+}
+
+/** One recorded play from the local stats store: artwork, title,
+ *  artist, and how many times it was played through. */
+@Composable
+private fun PlayedSongRow(
+    song: PlayedSong,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ArtworkImage(
+            name = song.title,
+            artist = song.artist,
+            embeddedUrl = song.artworkUrl,
+            fallbackIcon = Icons.Filled.MusicNote,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(song.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (song.playCount > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(R.string.ge_play_count, song.playCount),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

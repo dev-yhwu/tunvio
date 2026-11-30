@@ -85,6 +85,7 @@ import app.tunvio.ui.theme.ExpressivePillShape
 fun LoginScreen(
     onLoginWithYouTube: () -> Unit,
     onContinueAsGuest: () -> Unit,
+    onGuestNameSubmitted: ((String) -> Unit)? = null,
     onRestoreBackupAndSignIn: ((String) -> Unit)? = null,
     onDismissError: (() -> Unit)? = null,
     errorMessage: String? = null,
@@ -95,6 +96,22 @@ fun LoginScreen(
 ) {
     val context = LocalContext.current
     var restoreReadError by remember { mutableStateOf<String?>(null) }
+    // Guest entry asks for a username first (it registers with the
+    // Tunvio backend); the dialog's skip path enters guest mode
+    // nameless, exactly like before.
+    var showGuestNameDialog by remember { mutableStateOf(false) }
+    if (showGuestNameDialog && onGuestNameSubmitted != null) {
+        GuestNameDialog(
+            onSubmit = { name ->
+                showGuestNameDialog = false
+                onGuestNameSubmitted(name)
+            },
+            onSkip = {
+                showGuestNameDialog = false
+                onContinueAsGuest()
+            },
+        )
+    }
     val restoreBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -223,10 +240,16 @@ fun LoginScreen(
                 Spacer(Modifier.height(12.dp))
 
                 // 2. Guest mode (account-free, local-first) — outlined.
-                // Kept as a full entry action of its own: the upcoming
-                // guest-name flow hangs off this button.
+                // Kept as a full entry action of its own: the guest-name
+                // flow hangs off this button (see showGuestNameDialog).
                 OutlinedButton(
-                    onClick = onContinueAsGuest,
+                    onClick = {
+                        if (onGuestNameSubmitted != null) {
+                            showGuestNameDialog = true
+                        } else {
+                            onContinueAsGuest()
+                        }
+                    },
                     enabled = !isBusy,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),

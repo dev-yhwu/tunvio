@@ -1,0 +1,245 @@
+package app.tunvio.data.backend
+
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+/** Where the Tunvio backend lives (Vercel, backed by the Supabase stats
+ *  tables). The own app points at the same deployment; this one line is
+ *  the only place the URL appears in the fork. */
+const val BACKEND_BASE_URL = "https://tunvio-backend.vercel.app"
+
+/**
+ * The exact JSON bodies the backend accepts, built in one place so the
+ * wire format has a single definition (and a unit test). Nothing here
+ * ever carries more than what each endpoint needs: a display name for a
+ * guest, and type / title / artist / duration for a listening event.
+ * No device identifiers, no email, nothing personal.
+ */
+object BackendPayloads {
+
+    /** POST /api/guest body: `{ "name": "<display name>" }`. */
+    fun guestJson(name: String): String =
+        JSONObject().put("name", name).toString()
+
+    /**
+     * POST /api/events body. [durationSec] is omitted when the track's
+     * length is unknown — the backend stores null for it then. This is
+     * the exact shape the own app's client sends and the backend is
+     * deployed against.
+     */
+    fun eventJson(type: String, trackTitle: String, artist: String, durationSec: Int?): String {
+        val json = JSONObject()
+            .put("type", type)
+            .put("trackTitle", trackTitle)
+            .put("artist", artist)
+        if (durationSec != null) json.put("durationSec", durationSec)
+        return json.toString()
+    }
+
+    /** One track in a sync payload. [durationSec] null = unknown (the
+     *  fork doesn't persist per-track durations in playlists). */
+    data class SyncTrack(
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val durationSec: Int? = null,
+    )
+
+    /** One playlist in the /api/sync/playlists payload. */
+    data class SyncPlaylist(
+        val id: String,
+        val name: String,
+        val tracks: List<SyncTrack>,
+    )
+
+    private fun trackJson(track: SyncTrack): JSONObject {
+        val json = JSONObject()
+            .put("videoId", track.videoId)
+            .put("title", track.title)
+            .put("artist", track.artist)
+        if (track.durationSec != null) json.put("durationSec", track.durationSec)
+        return json
+    }
+
+    /** POST /api/sync/likes body: the complete current liked set. */
+    fun likesJson(likes: List<SyncTrack>): String {
+        val array = org.json.JSONArray()
+        likes.forEach { array.put(trackJson(it)) }
+        return JSONObject().put("likes", array).toString()
+    }
+
+    /** POST /api/sync/playlists body: the complete current playlist set. */
+    fun playlistsJson(playlists: List<SyncPlaylist>): String {
+        val array = org.json.JSONArray()
+        playlists.forEach { playlist ->
+            val tracks = org.json.JSONArray()
+            playlist.tracks.forEach { tracks.put(trackJson(it)) }
+            array.put(
+                JSONObject()
+                    .put("id", playlist.id)
+                    .put("name", playlist.name)
+                    .put("tracks", tracks),
+            )
+        }
+        return JSONObject().put("playlists", array).toString()
+    }
+
+    /**
+     * Extracts per-playlist share tokens from a /api/sync/playlists
+     * response, tolerating either shape the backend may use:
+     * `{"playlists":[{"id":..,"shareToken":..}]}` or
+     * `{"shareTokens":{"<id>":"<token>"}}`. Returns id → token; empty
+     * when the response carries none.
+     */
+    fun shareTokensFrom(response: JSONObject): Map<String, String> {
+        val tokens = mutableMapOf<String, String>()
+        val array = response.optJSONArray("playlists")
+        if (array != null) {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val token = item.optString("shareToken").ifBlank { item.optString("token") }
+                if (token.isNotBlank()) tokens[id] = token
+            }
+        }
+        val map = response.optJSONObject("shareTokens")
+        if (map != null) {
+            val keys = map.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val token = map.optString(id)
+                if (token.isNotBlank()) tokens[id] = token
+            }
+        }
+        return tokens
+    }
+}
+
+/**
+ * The fork's one line to the Tunvio backend (guest registry + listening
+ * stats). Deliberately boring and deliberately silent:
+ *
+ * - Registration only ever happens under the display name the user
+ *   typed at the guest prompt — never a random placeholder. Until the
+ *   user has given a name, every method here is a quiet no-op.
+ * - Once registered, the user id + bearer token live in
+ *   [BackendPreferences] (app-private DataStore, never logged).
+ * - Events and the once-per-session heartbeat are fire-and-forget:
+ *   they run on IO, failures are dropped without a sound, there are no
+ *   retries, and nothing in here can block, throw into, or otherwise
+ *   touch playback.
+ */
+@Singleton
+class TunvioBackendClient @Inject constructor(
+    private val httpClient: OkHttpClient,
+    private val preferences: BackendPreferences,
+) {
+    /** Serialises registration so parallel callers can't register twice. */
+    private val registerMutex = Mutex()
+
+    /**
+     * Registers the stored guest name if credentials aren't held yet.
+     * Returns true when credentials are held afterwards. A no-op
+     * returning false while no name has been given. Never throws.
+     */
+    suspend fun ensureRegistered(): Boolean {
+        if (preferences.current().isRegistered) return true
+        return registerMutex.withLock {
+            val account = preferences.current()
+            if (account.isRegistered) return true
+            val name = account.guestName ?: return false
+            val response = postJson(path = "/api/guest", body = BackendPayloads.guestJson(name), token = null)
+                ?: return false
+            val userId = response.optString("userId").takeIf { it.isNotBlank() } ?: return false
+            val token = response.optString("token").takeIf { it.isNotBlank() } ?: return false
+            preferences.saveCredentials(userId, token)
+            true
+        }
+    }
+
+    /**
+     * Reports one listening event ([type] is "play", "complete" or
+     * "skip"). Fire-and-forget: registers first if a name is on file,
+     * then drops the event silently on any failure. Never throws.
+     */
+    suspend fun reportEvent(type: String, trackTitle: String, artist: String, durationSec: Int?) {
+        if (!ensureRegistered()) return
+        val token = preferences.current().token ?: return
+        postJson(
+            path = "/api/events",
+            body = BackendPayloads.eventJson(type, trackTitle, artist, durationSec),
+            token = token,
+        )
+    }
+
+    /** One liveness ping for this app session. Fire-and-forget, never throws. */
+    suspend fun heartbeat() {
+        if (!ensureRegistered()) return
+        val token = preferences.current().token ?: return
+        postJson(path = "/api/heartbeat", body = "{}", token = token)
+    }
+
+    /**
+     * Full-replace sync of the liked set. Returns true on a 2xx.
+     * Silent no-op (false) while unregistered or on ANY failure —
+     * including a 404/503 while the backend endpoint is still
+     * deploying. Never throws, never retries on its own.
+     */
+    suspend fun syncLikes(likes: List<BackendPayloads.SyncTrack>): Boolean {
+        if (!ensureRegistered()) return false
+        val token = preferences.current().token ?: return false
+        return postJson(
+            path = "/api/sync/likes",
+            body = BackendPayloads.likesJson(likes),
+            token = token,
+        ) != null
+    }
+
+    /**
+     * Full-replace sync of the playlist set. Returns the decoded
+     * response on a 2xx (it may carry per-playlist share tokens — see
+     * [BackendPayloads.shareTokensFrom]), null on any failure.
+     * Never throws.
+     */
+    suspend fun syncPlaylists(playlists: List<BackendPayloads.SyncPlaylist>): JSONObject? {
+        if (!ensureRegistered()) return null
+        val token = preferences.current().token ?: return null
+        return postJson(
+            path = "/api/sync/playlists",
+            body = BackendPayloads.playlistsJson(playlists),
+            token = token,
+        )
+    }
+
+    /**
+     * POSTs [body] and returns the decoded JSON object on a 2xx, or
+     * null on any failure whatsoever. Runs on IO; swallows everything.
+     */
+    private suspend fun postJson(path: String, body: String, token: String?): JSONObject? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = Request.Builder()
+                    .url(BACKEND_BASE_URL + path)
+                    .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                if (token != null) builder.header("Authorization", "Bearer $token")
+                httpClient.newCall(builder.build()).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val text = response.body?.string() ?: return@use null
+                    JSONObject(text)
+                }
+            }.getOrNull()
+        }
+
+    private companion object {
+        val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+    }
+}

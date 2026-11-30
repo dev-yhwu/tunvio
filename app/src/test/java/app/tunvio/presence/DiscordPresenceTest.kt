@@ -164,8 +164,9 @@ class DiscordPresenceTest {
         )) {
             val buttons = activity["buttons"]!!.jsonArray
             assertEquals(1, buttons.size)
-            assertEquals("Get Tunvio", buttons[0].jsonObject["label"]?.jsonPrimitive?.content)
-            assertEquals(DiscordPresence.RELEASES_URL, buttons[0].jsonObject["url"]?.jsonPrimitive?.content)
+            assertEquals("Download Tunvio", buttons[0].jsonObject["label"]?.jsonPrimitive?.content)
+            assertEquals(DiscordPresence.TUNVIO_WEBSITE_URL, buttons[0].jsonObject["url"]?.jsonPrimitive?.content)
+            assertEquals("https://tunviomusic.vercel.app", DiscordPresence.TUNVIO_WEBSITE_URL)
             for (button in buttons) {
                 val url = button.jsonObject["url"]!!.jsonPrimitive.content
                 assertTrue("button URL must be https, was $url", url.startsWith("https://"))

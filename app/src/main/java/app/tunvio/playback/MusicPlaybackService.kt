@@ -597,6 +597,47 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         }
     }
 
+    /**
+     * Stripped media notification used only if the rich one is rejected
+     * during foreground promotion: same channel, same session binding,
+     * same transport category and ongoing flag as [buildNotification]'s
+     * MediaStyle path — just without the extra actions and palette, so
+     * nothing about the retry can read as "not a media player" to the
+     * system or to OEM media surfaces.
+     */
+    private fun buildFallbackMediaNotification(state: MusicPlayerState): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION") Notification.Builder(this)
+        }
+        val mediaStyle = Notification.MediaStyle()
+            .setShowActionsInCompactView(0, 1, 2)
+        platformSessionToken?.let { mediaStyle.setMediaSession(it) }
+        return builder
+            .setSmallIcon(R.drawable.ic_notification_katmusic)
+            .setContentTitle(state.current?.title ?: "Tunvio")
+            .setContentText(state.current?.artist ?: "Music player")
+            .setSubText(state.current?.album)
+            .setContentIntent(openAppPendingIntent())
+            .setLargeIcon(scaledBitmap(artworkBitmap, 384))
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setStyle(mediaStyle)
+            .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_previous, "Previous", serviceAction(ACTION_PREVIOUS, 1)).build())
+            .addAction(Notification.Action.Builder(if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play, if (state.isPlaying) "Pause" else "Play", serviceAction(ACTION_TOGGLE, 2)).build())
+            .addAction(Notification.Action.Builder(R.drawable.ic_widget_skip_next, "Next", serviceAction(ACTION_NEXT, 3)).build())
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                }
+            }
+            .build()
+    }
+
     private fun promoteForPlayback(): Boolean {
         if (isPlaybackForeground) return true
         // Browse-only Android Auto connections stay notification-free. A
@@ -615,15 +656,14 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         }.onFailure { firstError ->
             android.util.Log.w("MusicPlaybackService", "Rich startup notification rejected; retrying minimal", firstError)
         }.recoverCatching {
-            val minimal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Notification.Builder(this, CHANNEL_ID)
-            } else {
-                @Suppress("DEPRECATION") Notification.Builder(this)
-            }.setSmallIcon(R.drawable.ic_notification_katmusic)
-             .setContentTitle(musicPlayer.state.value.current?.title ?: "Tunvio")
-             .setContentText(musicPlayer.state.value.current?.artist ?: "Music player")
-             .setOnlyAlertOnce(true)
-             .build()
+            // The fallback is still a MEDIA notification — MediaStyle
+            // bound to the session, transport category, ongoing. A plain
+            // notification here used to leave the foreground service
+            // running with no media card at all: OEM media surfaces
+            // (HyperOS's island included) only ever look at
+            // session-bound MediaStyle notifications, so the "minimal"
+            // retry silently opted the player out of all of them.
+            val minimal = buildFallbackMediaNotification(musicPlayer.state.value)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -1302,7 +1342,13 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 .setContentIntent(openAppPendingIntent())
                 .setLargeIcon(scaledBitmap(art, 384))
                 .setOnlyAlertOnce(true)
-                .setOngoing(state.isPlaying)
+                // Ongoing for as long as a track is loaded, playing or
+                // paused: OEM media surfaces (HyperOS's notch pill /
+                // dynamic island, ColorOS, One UI) key off an ongoing
+                // media notification bound to the session, and a paused
+                // notification that stops being "ongoing" is exactly
+                // when those surfaces drop the player.
+                .setOngoing(true)
                 .setShowWhen(false)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setColor(notificationPalette.primary)
@@ -1366,7 +1412,10 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             .setContentIntent(openAppPendingIntent())
             .setLargeIcon(scaledBitmap(art, 384))
             .setOnlyAlertOnce(true)
-            .setOngoing(state.isPlaying)
+            // Ongoing while a track is loaded (see the MediaStyle path):
+            // paused-but-not-ongoing media notifications are dropped by
+            // OEM media surfaces and become swipe-dismissible.
+            .setOngoing(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setColor(notificationPalette.primary)

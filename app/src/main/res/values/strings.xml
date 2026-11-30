@@ -594,6 +594,8 @@
     <string name="pd_yt_subtitle">%1$s songs • YouTube Music</string>
     <string name="pd_yt_only">YouTube Music</string>
     <string name="pd_subtitle_local">%1$d songs • %2$s</string>
+    <string name="pd_share_link">Share link</string>
+    <string name="pd_share_link_copied">Link copied</string>
     <string name="pd_track_count">%1$d tracks</string>
     <string name="pd_tracks_label">Tracks</string>
     <string name="pd_loading">Loading tracks…</string>
@@ -1121,6 +1123,9 @@
     <string name="ge_title">Your Genres</string>
     <string name="ge_sub">Your Genres</string>
     <string name="ge_empty">No genre data yet</string>
+    <string name="ge_played_songs">Songs you\'ve played</string>
+    <string name="ge_empty_plays">No plays yet — play a song and it will show up here</string>
+    <string name="ge_play_count">%1$d plays</string>
     <string name="ge_tracks">Your Tracks</string>
     <string name="ge_discover">Discover More</string>
     <string name="ge_no_tracks">No tracks found</string>
@@ -1130,6 +1135,11 @@
     <string name="login_yt">Login with YouTube Music</string>
     <string name="login_guest">Continue as Guest</string>
     <string name="login_guest_desc">Guest mode works fully offline with local recommendations. Connect Last.fm anytime in Settings to sync scrobbles.</string>
+    <string name="guest_name_title">What should we call you?</string>
+    <string name="guest_name_body">Pick a name for your guest profile. It shows on the Tunvio stats and helps your listening count as yours.</string>
+    <string name="guest_name_hint">Your name</string>
+    <string name="guest_name_continue">Continue</string>
+    <string name="guest_name_skip">Skip for now</string>
     <string name="login_restore">Restore backup</string>
     <string name="login_downloads">Open Offline Downloads</string>
     <string name="login_legal">Sign-in happens on YouTube\'s own page. Tunvio never sees your password.</string>

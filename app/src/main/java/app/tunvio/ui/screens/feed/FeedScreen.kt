@@ -350,9 +350,17 @@ fun FeedScreen(
                 subtitle = "Your vibe, today",
                 containerColor = if (isPodcastsActive) Color.Transparent else Color.Unspecified,
                 actions = {
+                    // One matched pair of 48dp header circles: the tonal
+                    // action disc and the ringed avatar disc at the same
+                    // size and baseline. The avatar used to render at
+                    // 38dp next to the 48dp disc, which is what made the
+                    // pair read as two unrelated blobs.
                     HeaderActionIcon(Icons.Filled.Group, "Listen Together", onOpenListenTogether)
                     IconButton(onClick = onOpenSettings) {
-                        app.tunvio.ui.screens.home.ProfileAvatar(avatarUrl = state.avatarUrl, modifier = Modifier.size(38.dp))
+                        app.tunvio.ui.screens.home.ProfileAvatar(
+                            avatarUrl = state.avatarUrl,
+                            modifier = Modifier.size(48.dp),
+                        )
                     }
                 },
             )
@@ -484,19 +492,20 @@ fun FeedScreen(
                             InfiniteRadioHero(
                                 quickPicks = state.feedData.quickPicks,
                                 onPlay = viewModel::playInfiniteRadio,
+                                nowPlayingArtUrl = playbackState.current?.artworkUrl,
                             )
                         }
                     }
                     }
 
-                    val quickTiles = if (state.feedData.isYtConnected) {
+                    val quickTiles = (if (state.feedData.isYtConnected) {
                         state.feedData.quickTiles
                     } else {
                         state.feedData.quickTiles.filter {
                             it.collection != "yt_liked" && it.collection != "yt_recent" &&
                                 it.playlistId != "yt_liked" && it.playlistId != "yt_recent"
                         }
-                    }
+                    }).filter { it.title.isNotBlank() }
                     if (showSynthetic && isSectionVisible(HomeSection.QUICK_TILES) && quickTiles.isNotEmpty()) {
                         item(key = "quick_tiles") {
                             Surface(
@@ -1242,6 +1251,14 @@ fun FeedScreen(
                             FeedFooter(lastUpdatedMillis = state.feedData.lastUpdatedMillis)
                         }
                     }
+
+                    // Breathing room at the very end of the feed: the
+                    // bottom content padding already clears the dock +
+                    // mini-player stack, and this keeps the last section
+                    // from resting flush against that chrome.
+                    item(key = "feed_end_spacer") {
+                        Spacer(Modifier.height(24.dp))
+                    }
                 }
             }
         }
@@ -1380,9 +1397,17 @@ private fun relativeTime(context: android.content.Context, uts: String?): String
 private fun InfiniteRadioHero(
     quickPicks: List<YouTubeMusicTrack>,
     onPlay: () -> Unit,
+    nowPlayingArtUrl: String? = null,
 ) {
     val haptics = LocalHapticFeedback.current
-    val heroArt = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
+    // The banner belongs to the song that's playing: its artwork is the
+    // backdrop and the app scheme (already artwork-seeded by the dynamic
+    // theme, crossfaded at the theme level) supplies the tint. With
+    // nothing playing there is no backdrop art and the tint drops back
+    // to the faint neutral wash — colour comes only from the song.
+    val isPlaying = !nowPlayingArtUrl.isNullOrBlank()
+    val heroArt = nowPlayingArtUrl?.takeIf { it.isNotBlank() }
+        ?: quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
     val heroShape = RoundedCornerShape(28.dp)
     Surface(
         shape = heroShape,
@@ -1401,7 +1426,7 @@ private fun InfiniteRadioHero(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(208.dp)
-                        .alpha(0.32f),
+                        .alpha(if (isPlaying) 0.45f else 0.32f),
                 )
             }
             Box(
@@ -1411,7 +1436,12 @@ private fun InfiniteRadioHero(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                                MaterialTheme.colorScheme.primary.copy(
+                                    alpha = if (isPlaying) 0.42f else 0.22f,
+                                ),
+                                MaterialTheme.colorScheme.primaryContainer.copy(
+                                    alpha = if (isPlaying) 0.38f else 0.0f,
+                                ),
                                 MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
                                 MaterialTheme.colorScheme.surfaceContainer,
                             ),
@@ -2304,6 +2334,28 @@ private fun QuickTileCard(
         )
     }
 
+    // The tile's identity icon, if it has one. Tiles with real artwork
+    // show the artwork as the face and keep this as a small corner
+    // badge; tiles without artwork get the full gradient icon box.
+    val typeIcon = when {
+        isYtLikedTile -> Icons.Filled.ThumbUp
+        isLocalLikedTile -> Icons.Filled.Favorite
+        isMixTile -> Icons.Filled.AutoAwesome
+        isMyMixTile -> Icons.Filled.AllInclusive
+        isDiscoverTile -> Icons.Filled.Explore
+        isNewReleasesTile -> Icons.Filled.NewReleases
+        else -> null
+    }
+    val typeIconTint = when {
+        isYtLikedTile -> MaterialTheme.colorScheme.primary
+        isLocalLikedTile -> MaterialTheme.colorScheme.onPrimaryContainer
+        isMixTile -> MaterialTheme.colorScheme.onSecondaryContainer
+        isMyMixTile -> MaterialTheme.colorScheme.onSurfaceVariant
+        isDiscoverTile -> MaterialTheme.colorScheme.onTertiaryContainer
+        isNewReleasesTile -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
     Surface(
         onClick = onClick,
         shape = tileShape,
@@ -2322,11 +2374,13 @@ private fun QuickTileCard(
         modifier = modifier
             .width(136.dp),
     ) {
+        // Content-hugging column: the old fillMaxSize + SpaceBetween
+        // stretched the card to the row's tallest tile and stranded
+        // the icon and title at opposite ends, which is why these
+        // read as big empty grey boxes on device.
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -2336,46 +2390,39 @@ private fun QuickTileCard(
                     .background(iconGradient),
                 contentAlignment = Alignment.Center,
             ) {
-                if (isYtLikedTile) {
-                    Icon(
-                        Icons.Filled.ThumbUp,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp),
+                if (!tile.artworkUrl.isNullOrBlank()) {
+                    // Real artwork is the face; the type icon survives
+                    // as a small corner badge instead of replacing it.
+                    ArtworkImage(
+                        name = tile.title,
+                        artist = tile.subtitle ?: "",
+                        embeddedUrl = tile.artworkUrl,
+                        fallbackIcon = Icons.Filled.Album,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                } else if (isLocalLikedTile) {
+                    if (typeIcon != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                typeIcon,
+                                contentDescription = null,
+                                tint = typeIconTint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                } else if (typeIcon != null) {
                     Icon(
-                        Icons.Filled.Favorite,
+                        typeIcon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isMixTile) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isMyMixTile) {
-                    Icon(
-                        Icons.Filled.AllInclusive,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isDiscoverTile) {
-                    Icon(
-                        Icons.Filled.Explore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(36.dp),
-                    )
-                } else if (isNewReleasesTile) {
-                    Icon(
-                        Icons.Filled.NewReleases,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        tint = typeIconTint,
                         modifier = Modifier.size(36.dp),
                     )
                 } else {
@@ -2392,7 +2439,7 @@ private fun QuickTileCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, start = 2.dp, end = 2.dp),
+                    .padding(start = 2.dp, end = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(

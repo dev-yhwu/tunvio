@@ -22,11 +22,27 @@ val GENRE_PERIODS = listOf("7day" to "Past 7 Days", "1month" to "This Month", "1
 
 enum class GenreDetailSort { POPULAR, NEWEST, AZ }
 
+/** One row of the played-songs list: a song the local play-stats store
+ *  has actually recorded, most recent first. */
+@Immutable
+data class PlayedSong(
+    val title: String,
+    val artist: String,
+    val artworkUrl: String?,
+    val videoId: String?,
+    val playCount: Int,
+    val lastPlayedAtMillis: Long,
+)
+
 @Immutable
 data class GenresUiState(
     val isLoading: Boolean = true,
     val period: String = "overall",
     val stats: List<GenreStat> = emptyList(),
+    /** Songs actually played on this device, from the same local
+     *  play-stats store the Home counters read — the detail behind
+     *  the count, so the two can never disagree. */
+    val playedSongs: List<PlayedSong> = emptyList(),
     val error: String? = null,
     // Detail sheet
     val detailGenre: String? = null,
@@ -46,6 +62,7 @@ class GenresViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val genreExplorer: GenreExplorer,
     private val musicPlayer: app.tunvio.playback.MusicPlayer,
+    private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GenresUiState())
@@ -53,6 +70,7 @@ class GenresViewModel @Inject constructor(
 
     init {
         loadGenres()
+        loadPlayedSongs()
         // A genre tapped from any track's context menu app-wide (Home,
         // Discover, Playlist, Search) — see GenreExplorer's doc comment.
         // Consumed immediately so navigating back to this screen normally
@@ -67,6 +85,51 @@ class GenresViewModel @Inject constructor(
         if (period == _uiState.value.period) return
         _uiState.update { it.copy(period = period) }
         loadGenres()
+        loadPlayedSongs()
+    }
+
+    /**
+     * The per-song detail behind the play counters: every song the
+     * local stats store recorded, most recently played first. Genre
+     * data comes from Last.fm tags and is empty for most local plays
+     * (YouTube Music items carry no genre) — this list is what the
+     * screen falls back to so a counted play always has its songs
+     * behind it.
+     */
+    private fun loadPlayedSongs() {
+        viewModelScope.launch {
+            val songs = runCatching { songPlayStatsRepository.recentlyPlayed(limit = 50) }
+                .getOrDefault(emptyList())
+                .filter { it.title.isNotBlank() && it.artist.isNotBlank() }
+                .map {
+                    PlayedSong(
+                        title = it.title,
+                        artist = it.artist,
+                        artworkUrl = it.artworkUrl,
+                        videoId = it.videoId,
+                        playCount = it.playCount,
+                        lastPlayedAtMillis = it.lastPlayedAtMillis,
+                    )
+                }
+            _uiState.update { it.copy(playedSongs = songs) }
+        }
+    }
+
+    /** Tapping a played song plays it (and queues the rest of the list). */
+    fun playPlayedSong(song: PlayedSong) {
+        val songs = _uiState.value.playedSongs
+        val queue = songs.map {
+            app.tunvio.playback.PlayableTrack(
+                title = it.title,
+                artist = it.artist,
+                artworkUrl = it.artworkUrl,
+                videoId = it.videoId,
+            )
+        }
+        val index = songs.indexOf(song).coerceAtLeast(0)
+        if (queue.isNotEmpty()) {
+            musicPlayer.playQueue(queue, startIndex = index, sourceLabel = "Played Songs")
+        }
     }
 
     private fun loadGenres() {
