@@ -993,7 +993,7 @@ fun PlayerHost(
     CompositionLocalProvider(
         LocalMusicPlayer provides viewModel.player,
         LocalAddToPlaylist provides requestAddToPlaylist,
-        LocalMiniPlayerScrollClearance provides if (state.current != null && !settings.buttonNowPlayingEnabled) 98.dp else 0.dp,
+        LocalMiniPlayerScrollClearance provides if (state.current != null && !settings.buttonNowPlayingEnabled) 112.dp else 0.dp,
         LocalBottomNavSlot provides bottomNavSlot,
         LocalBottomNavCollapsed provides bottomNavCollapsed,
         LocalLiquidGlassBackdrop provides (if (miniGlass) miniBackdrop else null),
@@ -1012,7 +1012,11 @@ fun PlayerHost(
                     onNext = viewModel.player::next,
                     onClose = viewModel.player::stopAndClear,
                     bottomPadding = if (hasBottomNavigation) {
-                        if (LocalMd3NavBar.current) 84.dp else 80.dp
+                        // Dock top sits at inset + 12dp margin + 64dp height
+                        // (= inset + 76dp); park the mini-player 20dp clear
+                        // of it so the two never touch or crowd each other.
+                        // (Was 80/84dp: only a 4dp lane above the dock.)
+                        if (LocalMd3NavBar.current) 100.dp else 96.dp
                     } else {
                         14.dp
                     },

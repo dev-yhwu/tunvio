@@ -462,7 +462,7 @@ fun FeedScreen(
                 ) {
                     if (showSynthetic && isSectionVisible(HomeSection.HERO)) {
                     item(key = "hero") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             // Tunvio greeting home: vibe chips first, then big
                             // artwork cards, then the one-tap Quick Picks grid.
                             // The greeting itself now lives in the ScreenHeader.
@@ -1424,35 +1424,8 @@ private fun InfiniteRadioHero(
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.AutoAwesome,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                "MADE FOR YOU",
-                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
+                // No badge here: the sparkle "MADE FOR YOU" pill read as AI
+                // slop. The title + subtitle below say what this is.
                 Text(
                     text = "Infinite Radio",
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, letterSpacing = (-0.4).sp),
@@ -2879,29 +2852,14 @@ private fun SpotlightHeroCard(
                     .padding(20.dp),
             ) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            "ARTIST SPOTLIGHT",
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                // Plain label, no sparkle pill: the tracked-caps badge read
+                // as AI slop (same tell as the old "MADE FOR YOU" pill).
+                Text(
+                    "Artist spotlight",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3364,7 +3322,7 @@ private fun TunvioVibeChips() {
     val chips = listOf("For you", "Nepali", "Chill", "Focus")
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 18.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(chips.size) { index ->
@@ -3408,11 +3366,11 @@ private fun TunvioBigCardsRow(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 18.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             itemsIndexed(tracks) { index, track ->
                 Column(
@@ -3428,7 +3386,7 @@ private fun TunvioBigCardsRow(
                         fallbackIcon = Icons.Filled.Album,
                         modifier = Modifier
                             .size(168.dp)
-                            .clip(RoundedCornerShape(20.dp)),
+                            .clip(RoundedCornerShape(12.dp)),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
@@ -3459,7 +3417,7 @@ private fun TunvioQuickPicksGrid(
     onPlay: (app.tunvio.data.music.YouTubeMusicTrack) -> Unit,
 ) {
     Column(
-        modifier = Modifier.padding(horizontal = 18.dp),
+        modifier = Modifier.padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
@@ -3469,10 +3427,10 @@ private fun TunvioQuickPicksGrid(
             color = MaterialTheme.colorScheme.onSurface,
         )
         tracks.chunked(2).forEach { rowTracks ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 rowTracks.forEach { track ->
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .weight(1f)
@@ -3490,7 +3448,7 @@ private fun TunvioQuickPicksGrid(
                                 fallbackIcon = Icons.Filled.MusicNote,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
+                                    .clip(RoundedCornerShape(8.dp)),
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(

@@ -42,8 +42,8 @@ object CardTokens {
     /** Consistent horizontal gap between cards in a feed row (10-12dp). */
     val cardGap: Dp = 12.dp
 
-    /** Reduced vertical gap between feed sections (halved from legacy 40dp to 16dp). */
-    val sectionGap: Dp = 16.dp
+    /** Vertical gap between feed sections (24dp: calm, Spotify-like rhythm — was 16dp, sections read stacked-on). */
+    val sectionGap: Dp = 24.dp
 
     /** Vertical gap between cover artwork and text container. */
     val coverToTextGap: Dp = 8.dp
