@@ -46,6 +46,44 @@ object PaletteBuilder {
         return (h * 360f).roundToInt().let { ((it % 360) + 360) % 360 }
     }
 
+    /** HSL saturation (0..1) of a hex colour. 0 means pure grey — the hue
+     *  is meaningless there, which is exactly the black-and-white artwork
+     *  case: deriving a hue from grey would invent a colour the artwork
+     *  never had (hue 0 reads as muted red). */
+    fun saturationOf(hex: String): Float {
+        val clean = hex.removePrefix("#")
+        if (clean.length < 6) return 0f
+        val rgb = clean.take(6).toIntOrNull(16) ?: return 0f
+        val r = ((rgb shr 16) and 0xFF) / 255f
+        val g = ((rgb shr 8) and 0xFF) / 255f
+        val b = (rgb and 0xFF) / 255f
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        if (max == min) return 0f
+        val lightness = (max + min) / 2f
+        val d = max - min
+        return (d / (1f - abs(2f * lightness - 1f))).coerceIn(0f, 1f)
+    }
+
+    /** Below this saturation a cover counts as greyscale (black-and-white
+     *  artwork) and the dynamic scheme stays monochrome. */
+    private const val GREYSCALE_SATURATION_THRESHOLD = 0.15f
+
+    /**
+     * Artwork-driven dark scheme for the full-app dynamic theme. A
+     * colourful cover seeds the usual hue-derived scheme; a near-greyscale
+     * cover (black-and-white artwork, e.g. EsDeeKid's "Prague") seeds a
+     * pure monochrome scheme instead, so the app goes black/white with it.
+     */
+    fun buildArtworkDarkScheme(hex: String, amoled: Boolean, liquidGlass: Boolean = false): ColorScheme =
+        if (saturationOf(hex) < GREYSCALE_SATURATION_THRESHOLD) buildMonochromeDarkScheme(amoled, liquidGlass)
+        else buildDarkScheme(hex, amoled, liquidGlass)
+
+    /** Artwork-driven light scheme — same greyscale rule as [buildArtworkDarkScheme]. */
+    fun buildArtworkLightScheme(hex: String, liquidGlass: Boolean = false): ColorScheme =
+        if (saturationOf(hex) < GREYSCALE_SATURATION_THRESHOLD) buildMonochromeLightScheme(liquidGlass)
+        else buildLightScheme(hex, liquidGlass)
+
     /** Full dynamic dark scheme, seeded from [hex]'s hue. Matches _applyMaterialYouScheme(). */
     fun buildScheme(hex: String, amoled: Boolean, liquidGlass: Boolean = false): ColorScheme =
         buildDarkScheme(hex, amoled, liquidGlass)

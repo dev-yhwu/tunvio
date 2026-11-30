@@ -73,12 +73,15 @@ enum class LyricsProvider(val id: String, val title: String, val subtitle: Strin
 }
 
 data class MiscSettings(
-    /** When on, the app's accent color follows the dominant color of the
-     *  currently-scrobbling track's artwork (Home's "now playing" track),
-     *  updating live as that track changes. Falls back to the user's
-     *  regular selected accent whenever nothing is playing or artwork
-     *  colors can't be extracted — see ThemeRepository.updateNowPlayingArtwork. */
-    val dynamicNowPlayingEnabled: Boolean = false,
+    /** When on, the whole app's theme follows the dominant colour of the
+     *  currently-playing track's artwork, updating live as the track
+     *  changes (driven by the player service, not by scrobbling). Falls
+     *  back to the black base theme whenever nothing is playing or
+     *  artwork colours can't be extracted — see
+     *  ThemeRepository.updateNowPlayingArtwork. Defaults on: this is the
+     *  app's signature behaviour, and the toggle in Settings → Appearance
+     *  stays as the off switch for anyone who wants a fixed theme. */
+    val dynamicNowPlayingEnabled: Boolean = true,
     /** "Use Application Font" — on: the bundled Google Sans Flex variable
      *  font (see ui/theme/Type.kt); off: the device's own system font.
      *  Defaults on so the app ships with its own identity out of the box. */
@@ -380,7 +383,7 @@ class SettingsPreferences @Inject constructor(
             val primaryAddon = resolvedAddons.firstOrNull { it.enabled } ?: resolvedAddons.firstOrNull()
 
             MiscSettings(
-                dynamicNowPlayingEnabled = p.readSafely(Keys.DYNAMIC_NOW_PLAYING) ?: false,
+                dynamicNowPlayingEnabled = p.readSafely(Keys.DYNAMIC_NOW_PLAYING) ?: true,
                 useCustomFont = p.readSafely(Keys.USE_CUSTOM_FONT) ?: true,
                 useBoldFont = p.readSafely(Keys.USE_BOLD_FONT) ?: false,
                 pinnedFriends = p.readSafely(Keys.PINNED_FRIENDS) ?: emptySet(),

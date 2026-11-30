@@ -58,6 +58,15 @@ class ThemeRepository @Inject constructor(
      *  failed — see the init block below. */
     private val nowPlayingHex = MutableStateFlow<String?>(null)
 
+    /** Per-track palette cache: track key -> extracted accent hex, newest
+     *  32 entries. Only touched from the single now-playing collector
+     *  coroutine below, so no synchronisation is needed. Re-selecting a
+     *  recent song reuses its palette instead of re-decoding the artwork
+     *  (the Coil disk/memory cache underneath makes even a miss cheap). */
+    private val paletteCache = object : LinkedHashMap<String, String>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>): Boolean = size > 32
+    }
+
     private val deferredArtwork = DeferredArtworkLookup(
         scope = applicationScope,
         source = "theme",
@@ -91,13 +100,15 @@ class ThemeRepository @Inject constructor(
         // result lands, rather than needing a one-shot synchronous URL.
         applicationScope.launch {
             combine(nowPlayingTrackKey, artworkRepository.resolved) { key, resolvedMap ->
-                key?.let { resolvedMap[it] }
-            }.distinctUntilChanged().collect { url ->
-                nowPlayingHex.value = if (url.isNullOrBlank()) {
+                key?.let { k -> k to resolvedMap[k] }
+            }.distinctUntilChanged().collect { keyed ->
+                val key = keyed?.first
+                val url = keyed?.second
+                nowPlayingHex.value = if (key == null || url.isNullOrBlank()) {
                     null
                 } else {
-                    try {
-                        paletteExtractor.extractAccentHex(url)
+                    paletteCache[key] ?: try {
+                        paletteExtractor.extractAccentHex(url)?.also { paletteCache[key] = it }
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (error: Exception) {
@@ -186,16 +197,21 @@ class ThemeRepository @Inject constructor(
         val isAmoled = prefs.amoled
         val isGlass = prefs.liquidGlass
         val isKatMusic = prefs.katMusicTheme
-        val nowPlayingActive = misc.dynamicNowPlayingEnabled && nowPlaying != null && !isKatMusic
+        // Full-app dynamic theme (29 Nov 2026 order, v1.6.0): while a song
+        // plays, the artwork colours theme the WHOLE app — over the black
+        // base theme too, not only over the manual accent. The black base
+        // returns the moment nothing is playing. The setting stays as the
+        // user's off switch; it now defaults on (see SettingsPreferences).
+        val nowPlayingActive = misc.dynamicNowPlayingEnabled && nowPlaying != null
         val (darkScheme, lightScheme) = when {
+            nowPlayingActive -> {
+                val dark = PaletteBuilder.buildArtworkDarkScheme(nowPlaying!!, isAmoled, isGlass)
+                val light = PaletteBuilder.buildArtworkLightScheme(nowPlaying, isGlass)
+                dark to light
+            }
             isKatMusic -> {
                 val dark = PaletteBuilder.buildTunvioDarkScheme(isAmoled, isGlass)
                 val light = PaletteBuilder.buildTunvioLightScheme(isGlass)
-                dark to light
-            }
-            nowPlayingActive -> {
-                val dark = PaletteBuilder.buildDarkScheme(nowPlaying!!, isAmoled, isGlass)
-                val light = PaletteBuilder.buildLightScheme(nowPlaying, isGlass)
                 dark to light
             }
             prefs.accentMode == AccentMode.MONOCHROME -> {

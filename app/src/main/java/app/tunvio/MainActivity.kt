@@ -28,6 +28,7 @@ import app.tunvio.ui.navigation.KatMusicNavHost
 import app.tunvio.ui.navigation.Screen
 import app.tunvio.ui.screens.player.PlayerHost
 import app.tunvio.ui.theme.TunvioTheme
+import app.tunvio.ui.theme.animatedColorScheme
 import app.tunvio.ui.theme.ThemeViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -182,7 +183,21 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val themeViewModel: ThemeViewModel = hiltViewModel()
             val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
 
-            TunvioTheme(themeState = themeState) {
+            // Full-app dynamic theme (v1.6.0): the dark/light schemes
+            // crossfade over 450ms when the playing song's artwork palette
+            // changes, instead of swapping instantly. `colorScheme` mirrors
+            // the dark scheme in ThemeUiState, so it follows the animated
+            // dark one; desktop keeps the un-animated schemes (out of scope
+            // for this Android pass).
+            val animatedDarkScheme = animatedColorScheme(themeState.darkColorScheme)
+            val animatedLightScheme = animatedColorScheme(themeState.lightColorScheme)
+            val animatedThemeState = themeState.copy(
+                darkColorScheme = animatedDarkScheme,
+                lightColorScheme = animatedLightScheme,
+                colorScheme = animatedDarkScheme,
+            )
+
+            TunvioTheme(themeState = animatedThemeState) {
                 val currentConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
                 androidx.compose.runtime.CompositionLocalProvider(
                     androidx.compose.ui.platform.LocalViewConfiguration provides object : androidx.compose.ui.platform.ViewConfiguration by currentConfig {
