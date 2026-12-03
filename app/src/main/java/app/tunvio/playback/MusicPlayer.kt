@@ -469,6 +469,11 @@ class MusicPlayer @Inject constructor(
     /** Recovery attempts per mediaId, so a hopeless window stops at 2 and
      *  the existing error/unavailable machinery owns it from there. */
     private val silentRecoveries = mutableMapOf<String, Int>()
+    /** Prepare-stall safety net: owns the "wanted but never READY, never
+     *  errored" window the render watchdog cannot see (it requires a
+     *  state-reported playing window; a stuck BUFFERING window publishes
+     *  isPlaying=false). See [PrepareStallWatchdog]. */
+    private val prepareStallWatchdog = PrepareStallWatchdog()
     /** Tail-pin watchdog cursor: window key + when the tail park began
      *  (0 = not parked). A track change always starts a fresh grace. */
     private var tailPinnedKey: String? = null
@@ -2316,6 +2321,7 @@ class MusicPlayer @Inject constructor(
                     // watch, 1 Hz while playing. Feeds the signal-path popup.
                     val tickerNow = SystemClock.elapsedRealtime()
                     updateRenderStallWatchdog(tickerNow)
+                    updatePrepareStallWatchdog(tickerNow)
                     val healthPlaying = player.isPlaying || _state.value.isPlaying
                     if (healthPlaying && tickerNow - lastSignalPathMs >= SIGNAL_PATH_TICK_MS) {
                         lastSignalPathMs = tickerNow
@@ -6818,6 +6824,104 @@ class MusicPlayer @Inject constructor(
         lastRenderPositionMs = -1L
         lastRenderBufferedMs = -1L
         lastAdvancingPositionMs = -1L
+        // Deliberately NO prepareStallWatchdog.reset() here: this function
+        // runs inside the watchdog's own recovery (resolveAndPlayQueueItem
+        // and takeOverPlayback both call it), so resetting here would wipe
+        // the recovery count the moment a recovery starts and the Fail
+        // branch could never be reached — the wedge would re-resolve
+        // forever instead of surfacing its error. The prepare watchdog
+        // clears itself through onTick: progress (not stalled), a new item
+        // key, or no pending start each reset the window.
+    }
+
+    /**
+     * Prepare-stall safety net (see [PrepareStallWatchdog]): a wanted track
+     * that never reaches READY and never errors — the "stuck at 0:00 with
+     * --:-- duration" shape reported on some new devices. One in-place
+     * re-resolve past the deadline; a second stall publishes a real error
+     * (with the player state and buffered amount, so a screenshot of the
+     * failure identifies the shape) and stops the loader instead of
+     * spinning forever. The error banner's tap-to-retry re-runs the full
+     * play path via [retry]; if the load ever does complete on its own,
+     * refresh() clears the error the moment real playing starts.
+     */
+    @MainThread
+    private fun updatePrepareStallWatchdog(nowMs: Long) {
+        val snapshot = _state.value
+        val index = player.currentMediaItemIndex
+        val mediaId = player.currentMediaItem?.mediaId
+        // A resolve (or unavailable-skip) in flight for this very item is a
+        // start still inside its own budget, not a stall — but it must not
+        // RESET the watchdog either: the recovery below works by launching
+        // exactly such a resolve, and onTick(null) would wipe the recovery
+        // count before the re-prepare even begins, so a wedged prepare
+        // would loop Recover forever and never reach Fail. Skip the tick
+        // entirely while the item's own start work is running; the window
+        // resumes the moment that work lands (internal resolve budgets are
+        // 30-35s, below the 45s deadline, so a wedged prepare still fails
+        // on schedule once ticks resume).
+        val startWorkInFlight = playRequest?.isActive == true ||
+            unavailableSkipJob?.isActive == true
+        if (startWorkInFlight &&
+            mediaId != null &&
+            snapshot.current != null &&
+            player.mediaItemCount > 0 &&
+            index in 0 until player.mediaItemCount &&
+            isCurrentMediaMatch(player, snapshot.current)
+        ) {
+            return
+        }
+        val eligible = !isCasting &&
+            playerDelegate.isInitialized() &&
+            player.mediaItemCount > 0 &&
+            index in 0 until player.mediaItemCount &&
+            mediaId != null &&
+            player.playWhenReady &&
+            snapshot.current != null &&
+            snapshot.error == null &&
+            !startWorkInFlight &&
+            outgoingPlayer == null &&
+            isCurrentMediaMatch(player, snapshot.current)
+        val playbackState = player.playbackState
+        val stalled = eligible &&
+            (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE) &&
+            !player.isPlaying &&
+            player.currentPosition <= 0L
+        val key = if (eligible) "$mediaId|$index" else null
+        when (prepareStallWatchdog.onTick(nowMs, key, stalled)) {
+            PrepareStallAction.Wait -> Unit
+            PrepareStallAction.Recover -> {
+                android.util.Log.w(
+                    "MusicPlayer",
+                    "Prepare stall '${snapshot.current?.title}': state=$playbackState " +
+                        "buffered=${player.bufferedPosition}ms loading=${player.isLoading} — re-resolving in place",
+                )
+                resolveAndPlayQueueItem(index)
+            }
+            PrepareStallAction.Fail -> {
+                android.util.Log.e(
+                    "MusicPlayer",
+                    "Prepare stall unrecovered '${snapshot.current?.title}': state=$playbackState " +
+                        "buffered=${player.bufferedPosition}ms loading=${player.isLoading}",
+                )
+                runCatching { player.pause() }
+                val stateLabel = when (playbackState) {
+                    Player.STATE_IDLE -> "IDLE"
+                    Player.STATE_BUFFERING -> "BUFFERING"
+                    Player.STATE_READY -> "READY"
+                    Player.STATE_ENDED -> "ENDED"
+                    else -> "UNKNOWN($playbackState)"
+                }
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        error = "Couldn't start this song — no audio arrived on this device " +
+                            "(state=$stateLabel, buffered ${player.bufferedPosition}ms). Tap to retry.",
+                    )
+                }
+            }
+        }
     }
 
     /**
