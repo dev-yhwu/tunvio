@@ -138,7 +138,6 @@ import app.tunvio.data.playlist.LIKED_SONGS_MODE
 import app.tunvio.data.playlist.LOCAL_SONGS_MODE
 import app.tunvio.data.generate.isLocalFile
 import app.tunvio.data.playlist.SavedPlaylist
-import app.tunvio.data.playlist.isYouTubeOnly
 import app.tunvio.playback.toPlayableTrack
 import app.tunvio.ui.components.ArtworkImage
 import app.tunvio.ui.components.LoadingPulse
@@ -260,7 +259,6 @@ fun PlaylistDetailScreen(
 
     var menuTarget by remember { mutableStateOf<GeneratedTrack?>(null) }
     var overflowMenuOpen by remember { mutableStateOf(false) }
-    val syncedPlaylistIds by viewModel.syncedPlaylistIds.collectAsStateWithLifecycle()
     val shareTokens by viewModel.shareTokens.collectAsStateWithLifecycle()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var sortMenuOpen by remember { mutableStateOf(false) }
@@ -350,7 +348,6 @@ fun PlaylistDetailScreen(
     // indices, so reorder also stays off while the Local songs list is
     // folder-filtered or recency-sorted (display order != stored order there).
     val reorderEnabled = !isReorderLocked &&
-        !playlist.isYouTubeOnly &&
         currentSort == PlaylistTrackSort.CUSTOM &&
         sortAscending &&
         (!isLocalPlaylist || (localBrowseMode == LocalBrowseMode.ALL && selectedLocalFolder == null))
@@ -471,11 +468,7 @@ fun PlaylistDetailScreen(
 
                     // Metadata line (tracks count & date)
                     Text(
-                        text = if (playlist.isYouTubeOnly) {
-                            playlist.remoteTrackCount?.let { stringResource(app.tunvio.R.string.pd_yt_subtitle, "$it") } ?: stringResource(app.tunvio.R.string.pd_yt_only)
-                        } else {
-                            stringResource(app.tunvio.R.string.pd_subtitle_local, playlist.tracks.size, formatDate(playlist.createdAtMillis))
-                        },
+                        text = stringResource(app.tunvio.R.string.pd_subtitle_local, playlist.tracks.size, formatDate(playlist.createdAtMillis)),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -762,11 +755,7 @@ fun PlaylistDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                if (playlist.isYouTubeOnly) {
-                                    playlist.remoteTrackCount?.let { stringResource(app.tunvio.R.string.pd_track_count, it) } ?: stringResource(app.tunvio.R.string.pd_tracks_label)
-                                } else {
-                                    stringResource(app.tunvio.R.string.pd_track_count, playlist.tracks.size)
-                                },
+                                stringResource(app.tunvio.R.string.pd_track_count, playlist.tracks.size),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium,
@@ -931,7 +920,7 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
-                if (!isReorderLocked && !reorderEnabled && !playlist.isYouTubeOnly && displayTracks.size > 1 &&
+                if (!isReorderLocked && !reorderEnabled && displayTracks.size > 1 &&
                     (!isLocalPlaylist || localBrowseMode == LocalBrowseMode.ALL)
                 ) {
                     item(key = "reorder_sort_hint", contentType = "hint") {
@@ -1283,59 +1272,48 @@ fun PlaylistDetailScreen(
                                     overflowMenuOpen = false
                                 },
                             )
-                            if (playlist.isYouTubeOnly) {
+                            if (playlist.mode != LIKED_SONGS_MODE && !isLocalSongs) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(app.tunvio.R.string.pl_make_local)) },
-                                    leadingIcon = { Icon(Icons.Filled.BookmarkAdd, contentDescription = null) },
+                                    text = {
+                                        Text(
+                                            if (state.regeneratingId == playlistId) stringResource(app.tunvio.R.string.pl_regenerating)
+                                            else stringResource(app.tunvio.R.string.pd_regenerate_playlist),
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Refresh,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    },
+                                    enabled = state.regeneratingId == null,
                                     onClick = {
-                                        viewModel.makeLocal(playlistId)
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.regenerate(playlistId) { newId ->
+                                            onOpenPlaylist?.invoke(newId)
+                                        }
                                         overflowMenuOpen = false
                                     },
                                 )
-                            } else {
-                                if (playlist.mode != LIKED_SONGS_MODE && !isLocalSongs) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (state.regeneratingId == playlistId) stringResource(app.tunvio.R.string.pl_regenerating)
-                                                else stringResource(app.tunvio.R.string.pd_regenerate_playlist),
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Filled.Refresh,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                            )
-                                        },
-                                        enabled = state.regeneratingId == null,
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            viewModel.regenerate(playlistId) { newId ->
-                                                onOpenPlaylist?.invoke(newId)
-                                            }
-                                            overflowMenuOpen = false
-                                        },
-                                    )
-                                }
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(app.tunvio.R.string.pd_change_cover)) },
+                                leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                                onClick = {
+                                    coverEditorOpen = true
+                                    overflowMenuOpen = false
+                                },
+                            )
+                            if (playlist.mode != LIKED_SONGS_MODE) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(app.tunvio.R.string.pd_change_cover)) },
-                                    leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                                    text = { Text(stringResource(app.tunvio.R.string.pl_rename_title)) },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                                     onClick = {
-                                        coverEditorOpen = true
+                                        viewModel.requestRename(playlistId)
                                         overflowMenuOpen = false
                                     },
                                 )
-                                if (playlist.mode != LIKED_SONGS_MODE) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(app.tunvio.R.string.pl_rename_title)) },
-                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                        onClick = {
-                                            viewModel.requestRename(playlistId)
-                                            overflowMenuOpen = false
-                                        },
-                                    )
-                                }
                             }
                             DropdownMenuItem(
                                 text = { Text(stringResource(app.tunvio.R.string.pd_export_share)) },
@@ -1345,24 +1323,6 @@ fun PlaylistDetailScreen(
                                     overflowMenuOpen = false
                                 },
                             )
-                            if (!playlist.isYouTubeOnly && !isLocalSongs) {
-                                val isSyncedToYt = syncedPlaylistIds == null || playlistId in (syncedPlaylistIds ?: emptySet())
-                                DropdownMenuItem(
-                                    text = { Text(if (isSyncedToYt) stringResource(app.tunvio.R.string.pd_syncing_yt) else stringResource(app.tunvio.R.string.pd_sync_yt)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.CloudSync,
-                                            contentDescription = null,
-                                            tint = if (isSyncedToYt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    },
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        viewModel.toggleYtSync(playlistId)
-                                        overflowMenuOpen = false
-                                    },
-                                )
-                            }
                                 if (!isLocalSongs) DropdownMenuItem(
                                     text = { Text(stringResource(app.tunvio.R.string.pd_delete_item), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },

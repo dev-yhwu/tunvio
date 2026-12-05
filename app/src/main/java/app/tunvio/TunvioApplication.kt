@@ -9,6 +9,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import app.tunvio.data.repository.ThemeRepository
 import app.tunvio.widget.WidgetUpdater
+import androidx.datastore.preferences.core.edit
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -27,8 +28,7 @@ class TunvioApplication : Application(), ImageLoaderFactory {
     @Inject lateinit var okHttpClient: dagger.Lazy<okhttp3.OkHttpClient>
     @Inject lateinit var streamExtractor: dagger.Lazy<app.tunvio.data.music.YouTubeStreamExtractor>
     @Inject lateinit var innerTubeMusicApi: dagger.Lazy<app.tunvio.data.music.StreamApi>
-    @Inject lateinit var ytMusicSyncManager: dagger.Lazy<app.tunvio.data.ytmusic.YtMusicSyncManager>
-    @Inject lateinit var ytMusicHistorySyncManager: dagger.Lazy<app.tunvio.data.ytmusic.YtMusicHistorySyncManager>
+    @Inject lateinit var preferencesDataStore: dagger.Lazy<androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>
     @Inject lateinit var likedSongsManager: dagger.Lazy<app.tunvio.data.playlist.LikedSongsManager>
     @Inject lateinit var trackDownloadManager: dagger.Lazy<app.tunvio.data.download.TrackDownloadManager>
     @Inject lateinit var discordPresenceManager: dagger.Lazy<app.tunvio.data.presence.DiscordPresenceManager>
@@ -102,20 +102,29 @@ class TunvioApplication : Application(), ImageLoaderFactory {
         // Never create BotGuard's headless WebView during app launch. Some
         // Android 11 OEM devices have a missing/updating WebView provider,
         // which can terminate the process. Playback initializes it on demand.
-        // YouTube Music playlist sync heartbeat (no-ops until an account is
-        // connected AND sync is enabled in Settings).
-        applicationScope.launch {
-            delay(OPTIONAL_STARTUP_DELAY_MS)
-            runCatching { ytMusicSyncManager.get().start() }
-                .onFailure { app.tunvio.diagnostics.AppLog.e("TunvioStartup", "YT sync startup disabled", it) }
-        }
-        // YouTube Music playback-history sync (no-ops until an account is
-        // connected AND history sync is enabled in Settings — on by default).
-        // Observes playback state only; it can never affect audio delivery.
-        applicationScope.launch {
-            delay(OPTIONAL_STARTUP_DELAY_MS)
-            runCatching { ytMusicHistorySyncManager.get().start() }
-                .onFailure { app.tunvio.diagnostics.AppLog.e("TunvioStartup", "YT history sync startup disabled", it) }
+        // v1.10 removed the YouTube Music account connection. One-time
+        // upgrade wipe: any stored account cookies/tokens (every ytm_* key
+        // in the shared preferences store) are deleted so previously
+        // signed-in users land in clean guest mode. Self-terminating —
+        // later launches find no ytm_* keys and skip everything, including
+        // the WebView cookie jar that held the login session.
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching {
+                var wiped = false
+                preferencesDataStore.get().edit { prefs ->
+                    val doomed = prefs.asMap().keys.filter { it.name.startsWith("ytm_") }
+                    wiped = doomed.isNotEmpty()
+                    doomed.forEach { prefs.remove(it) }
+                }
+                if (wiped) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        runCatching {
+                            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                            android.webkit.WebStorage.getInstance().deleteAllData()
+                        }
+                    }
+                }
+            }.onFailure { app.tunvio.diagnostics.AppLog.e("TunvioStartup", "Legacy YT account wipe failed", it) }
         }
         // Reconcile public download directory & MediaStore with local database
         // asynchronously on startup so offline playback works immediately.

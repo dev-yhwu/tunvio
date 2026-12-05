@@ -4,7 +4,6 @@ import app.tunvio.data.local.SessionPreferences
 import app.tunvio.data.music.StreamApi
 import app.tunvio.data.music.YouTubeMusicTrack
 import app.tunvio.data.network.LastFmApiService
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -31,13 +30,11 @@ class TasteProfileProvider @Inject constructor(
     private val api: LastFmApiService,
     private val sessionPreferences: SessionPreferences,
     private val innerTube: StreamApi,
-    private val ytMusicAuth: YtMusicAuthManager,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
     private var cached: TasteProfile? = null
     private var cachedForUsername: String? = null
-    private var cachedForYtAccount: String? = null
 
     private fun YouTubeMusicTrack.toGeneratedTrack() = GeneratedTrack(
         name = title,
@@ -66,13 +63,8 @@ class TasteProfileProvider @Inject constructor(
         val session = sessionPreferences.session.first()
         val username = session.username
         val isGuest = username.isBlank() || username.equals("Guest User", ignoreCase = true)
-        val ytAccountKey = ytMusicAuth.connection.value
-            .takeIf { it.isConnected }
-            ?.let { "${it.accountName}|${it.connectedAtMillis}|${it.onBehalfOfUser}|${it.authUserIndex}|${it.pageId}" }
-            .orEmpty()
-
         cached?.let {
-            if (!forceRefresh && cachedForUsername == username && cachedForYtAccount == ytAccountKey &&
+            if (!forceRefresh && cachedForUsername == username &&
                 System.currentTimeMillis() - it.builtAtMillis < TASTE_PROFILE_TTL_MILLIS
             ) {
                 return@withLock it
@@ -89,9 +81,6 @@ class TasteProfileProvider @Inject constructor(
         var ytMusicFeedRaw: List<GeneratedTrack> = emptyList()
 
         coroutineScope {
-            val ytTasteDeferred = async(Dispatchers.IO) {
-                runCatching { innerTube.fetchTasteSignals() }.getOrNull()
-            }
             if (!isGuest) {
                 val topTracksDeferred = async(Dispatchers.IO) { call(mapOf("method" to "user.gettoptracks", "user" to username, "period" to "overall", "limit" to "50")) }
                 val recentDeferred = async(Dispatchers.IO) { call(mapOf("method" to "user.getrecenttracks", "user" to username, "limit" to "50")) }
@@ -122,10 +111,8 @@ class TasteProfileProvider @Inject constructor(
                     ?.map { it.lowercase() }
                     ?.toSet() ?: emptySet()
             }
-            val ytTaste = ytTasteDeferred.await()
-            ytMusicRecentRaw = ytTaste?.recentTracks.orEmpty().map { it.toGeneratedTrack() }
-            ytMusicLikedRaw = ytTaste?.likedTracks.orEmpty().map { it.toGeneratedTrack() }
-            ytMusicFeedRaw = ytTaste?.feedTracks.orEmpty().map { it.toGeneratedTrack() }
+            // No YouTube Music account exists anymore: the ytMusic* taste
+            // lists stay empty, exactly as they did for guests.
         }
 
         val hadLastFmTaste = topTracksRaw.isNotEmpty() || recentRaw.isNotEmpty() ||
@@ -249,7 +236,6 @@ class TasteProfileProvider @Inject constructor(
         )
         cached = profile
         cachedForUsername = username
-        cachedForYtAccount = ytAccountKey
         profile
     }
 }

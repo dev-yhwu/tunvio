@@ -7,8 +7,6 @@ import app.tunvio.data.music.YouTubePlaylistResult
 import app.tunvio.data.music.YouTubePlaylistSummary
 import app.tunvio.data.playlist.PlaylistImportManager
 import app.tunvio.data.playlist.SavedPlaylist
-import app.tunvio.data.ytmusic.YtMusicAuthManager
-import app.tunvio.data.ytmusic.YtMusicLibraryManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,25 +17,19 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class ImportTab(val titleRes: Int) {
-    LIBRARY(app.tunvio.R.string.ytimp_tab_library),
     SEARCH(app.tunvio.R.string.ytimp_tab_search),
     LINK(app.tunvio.R.string.ytimp_tab_link),
     CSV(app.tunvio.R.string.ytimp_tab_csv),
 }
 
 data class YouTubeImportUiState(
-    // Default to LINK so guests land on the paste-URL flow immediately (works
-    // without a YouTube Music account). Switches to LIBRARY once connected.
+    // Default to LINK so the paste-URL flow is front and center; it works
+    // anonymously (there is no YouTube Music account connection).
     val selectedTab: ImportTab = ImportTab.LINK,
     val query: String = "",
     val directLink: String = "",
     val isSearching: Boolean = false,
     val searchResults: List<YouTubePlaylistSummary> = emptyList(),
-    /** Playlists from the connected YouTube Music account's own library. */
-    val libraryPlaylists: List<YouTubePlaylistSummary> = emptyList(),
-    val isLoadingLibrary: Boolean = false,
-    val ytConnected: Boolean = false,
-    val ytAccountName: String = "",
     val previewPlaylist: YouTubePlaylistResult? = null,
     val isPreviewLoading: Boolean = false,
     val selectedPlaylistIds: Set<String> = emptySet(),
@@ -54,51 +46,18 @@ class YouTubePlaylistImportViewModel @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val innerTube: StreamApi,
     private val importManager: PlaylistImportManager,
-    private val ytAuthManager: YtMusicAuthManager,
-    private val ytMusicLibraryManager: YtMusicLibraryManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(YouTubeImportUiState())
     val uiState: StateFlow<YouTubeImportUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            ytMusicLibraryManager.accountPlaylists.collect { playlists ->
-                _uiState.update {
-                    it.copy(libraryPlaylists = playlists, isLoadingLibrary = false)
-                }
-            }
-        }
-        viewModelScope.launch {
-            ytAuthManager.connection.collect { connection ->
-                val wasConnected = _uiState.value.ytConnected
-                val nowConnected = connection.isConnected
-                _uiState.update {
-                    it.copy(ytConnected = nowConnected, ytAccountName = connection.accountName)
-                }
-                if (nowConnected && !wasConnected) {
-                    // Freshly connected (or reconnected): land on the account's
-                    // own library so the "select & import" flow is front and center.
-                    if (_uiState.value.selectedTab in listOf(ImportTab.LINK, ImportTab.SEARCH) &&
-                        _uiState.value.searchResults.isEmpty()
-                    ) {
-                        selectTab(ImportTab.LIBRARY)
-                    }
-                    loadLibrary()
-                }
-            }
-        }
         // Initial popular playlists search for instant inspiration
         search("Top Hits 2024")
     }
 
     fun selectTab(tab: ImportTab) {
         _uiState.update { it.copy(selectedTab = tab, errorMessage = null) }
-        if (tab == ImportTab.LIBRARY && _uiState.value.libraryPlaylists.isEmpty() &&
-            !_uiState.value.isLoadingLibrary
-        ) {
-            loadLibrary()
-        }
     }
 
     fun onQueryChange(query: String) {
@@ -111,28 +70,6 @@ class YouTubePlaylistImportViewModel @Inject constructor(
 
     fun showError(message: String) {
         _uiState.update { it.copy(errorMessage = message) }
-    }
-
-    fun loadLibrary(force: Boolean = false) {
-        if (!_uiState.value.ytConnected) return
-        if (_uiState.value.isLoadingLibrary) return
-        if (!force && _uiState.value.libraryPlaylists.isNotEmpty()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingLibrary = true, errorMessage = null) }
-            try {
-                ytMusicLibraryManager.refresh()
-                _uiState.update { it.copy(isLoadingLibrary = false) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoadingLibrary = false,
-                        errorMessage = appContext.getString(app.tunvio.R.string.ytimp_load_fail, e.localizedMessage ?: e.message),
-                    )
-                }
-            }
-        }
     }
 
     fun search(query: String = _uiState.value.query) {
@@ -194,11 +131,7 @@ class YouTubePlaylistImportViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isPreviewLoading = false,
-                            errorMessage = if (_uiState.value.ytConnected) {
-                                "Couldn't load this playlist. If it's not yours, check that sharing is enabled."
-                            } else {
-                                "Couldn't load playlist songs. Public/unlisted links work anonymously — connect a YouTube Music account in Settings to import your own."
-                            },
+                            errorMessage = "Couldn't load playlist songs. Only public/unlisted playlists can be imported — check the link and its sharing settings.",
                         )
                     }
                 }
@@ -229,7 +162,6 @@ class YouTubePlaylistImportViewModel @Inject constructor(
     fun selectAll(select: Boolean) {
         _uiState.update { current ->
             val activeList = when (current.selectedTab) {
-                ImportTab.LIBRARY -> current.libraryPlaylists
                 else -> current.searchResults
             }
             val activeIds = activeList.map { it.id }.toSet()
@@ -247,8 +179,9 @@ class YouTubePlaylistImportViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isImporting = true, importProgress = "Starting import...") }
             val savedList = mutableListOf<SavedPlaylist>()
-            val ownedIds = _uiState.value.libraryPlaylists.mapTo(mutableSetOf()) { it.id }
-                .filterNotTo(mutableSetOf()) { PlaylistImportManager.isYtLikedId(it) }
+            // No account library exists anymore, so nothing counts as an
+            // account-owned playlist here; imports take the public route.
+            val ownedIds = emptySet<String>()
 
             try {
                 val preview = _uiState.value.previewPlaylist

@@ -15,8 +15,6 @@ import app.tunvio.data.podcast.PodcastShowPage
 import java.util.Locale
 import app.tunvio.data.music.potoken.BotGuardTokenGenerator
 import app.tunvio.data.music.potoken.PoTokenResult
-import app.tunvio.data.ytmusic.YtMusicAuthManager
-import app.tunvio.data.ytmusic.YtConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -52,7 +50,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -73,7 +70,7 @@ data class YouTubeMusicTrack(
 /**
  * Collapses the same song appearing twice in a fetched playlist. A YouTube
  * playlist can legitimately repeat a track under two uploads (different
- * videoIds), and an account-authenticated browse can hand back the same song
+ * videoIds), and a browse can hand back the same song
  * under two renderers; both surface as two identical title+artist rows in
  * every playlist detail, which reads as a duplication bug. Keeps the first
  * occurrence per videoId and per normalized title+artist.
@@ -151,12 +148,6 @@ internal fun String?.cacheKeySuffix(): String = when {
     else -> "audio"
 }
 
-data class YtMusicTasteSignals(
-    val recentTracks: List<YouTubeMusicTrack> = emptyList(),
-    val likedTracks: List<YouTubeMusicTrack> = emptyList(),
-    val feedTracks: List<YouTubeMusicTrack> = emptyList(),
-)
-
 /** A provider explicitly identified the media as unavailable, rather than a
  * request merely failing because the network or extractor was slow. */
 class ConfirmedUnplayableMediaException(
@@ -185,72 +176,16 @@ data class YouTubePlaylistSummary(
     val artworkUrl: String? = null,
 )
 
-data class YtAccountInfo(
-    val accountName: String,
-    val channelHandle: String? = null,
-    val photoUrl: String? = null,
-)
-
 /** Rate endpoints: like, and clear a like (the web player's pair). */
-internal const val LIKE_ENDPOINT = "like/like"
-internal const val REMOVE_LIKE_ENDPOINT = "like/removelike"
 
-/** `{"videoId": …}` — the rate target shared by like and remove-like. */
-internal fun likeTargetBody(videoId: String): kotlinx.serialization.json.JsonObject =
-    buildJsonObject {
-        put("videoId", videoId)
-    }
-
-/**
- * One switchable YouTube channel within the signed-in session. Selection is
- * applied per-request, never via cookies: [pageId] (brand-channel delegation
- * token from `account/get_account_switcher`'s `pageIdToken`, the same
- * `pageid=` music.youtube.com sends when the user picks a channel) goes out
- * as the `X-Goog-PageId` header (+`X-Goog-AuthUser: 0`); [channelId]
- * (legacy `onBehalfOfUser`/UC token from `account_menu`) is sent as the
- * InnerTube context `user.onBehalfOfUser`; [authUserIndex] (multi-login
- * session index) goes out as the `X-Goog-AuthUser` header. Blank [pageId]
- * + null [channelId] = YouTube's default (first) channel.
- */
-data class YtChannelOption(
-    val channelId: String? = null,
-    val authUserIndex: Int? = null,
-    val accountName: String,
-    val channelHandle: String? = null,
-    val photoUrl: String? = null,
-    val isActive: Boolean = false,
-    val pageId: String = "",
-)
-
-/** One item of an OWNED playlist, carrying its `setVideoId` — the unique
- *  per-entry token required by ACTION_REMOVE_VIDEO edits. */
-data class YtOwnedPlaylistItem(
-    val videoId: String,
-    val setVideoId: String? = null,
-)
-
-data class YtOwnedPlaylist(
-    val id: String,
-    val title: String,
-    val items: List<YtOwnedPlaylistItem> = emptyList(),
-    /**
-     * False when a continuation page failed to load (e.g. a 429) and [items] is
-     * therefore a truncated view of the real playlist. Callers that diff against
-     * the remote must skip the merge when this is false, otherwise present
-     * tracks look "removed remotely" and get deleted.
-     */
-    val complete: Boolean = true,
-)
 
 /**
  * Client for the same private InnerTube endpoints used by the YouTube Music
  * web/mobile clients. Search uses WEB_REMIX; playback delegates first to
  * InnerTubeX and keeps the older direct/NewPipe extractors as bounded fallbacks.
  *
- * Anonymous by default — but when a YouTube Music account is connected via
- * [YtMusicAuthManager], requests can opt in to the account's cookies +
- * SAPISIDHASH Authorization header, unlocking library browsing, playlist
- * creation and playlist edits (the same surfaces music.youtube.com uses).
+ * Anonymous only: requests never carry account cookies or a SAPISIDHASH
+ * Authorization header. Playback and browsing always take the guest route.
  *
  * InnerTube is not a public/stable Google API. The web client key/version
  * are therefore bootstrapped from music.youtube.com and cached instead of
@@ -261,7 +196,6 @@ class StreamApi @Inject constructor(
     private val http: OkHttpClient,
     private val streamExtractor: YouTubeStreamExtractor,
     private val innerTubeXExtractor: InnerTubeXStreamExtractor,
-    private val ytAuth: YtMusicAuthManager,
     private val settingsPreferences: SettingsPreferences,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -373,9 +307,7 @@ class StreamApi @Inject constructor(
      * playlists of ANY length import fully (a single browse response only
      * returns ~100 items, which used to silently truncate imports).
      *
-     * When an account is connected, the first attempt is authenticated so
-     * owned/private playlists resolve too; it transparently falls back to
-     * anonymous for public ones.
+     * Anonymous browse only; public and unlisted playlists resolve.
      * [maxTracks] keeps preview/radio surfaces bounded; imports leave it null
      * and retain the exhaustive continuation behavior above.
      */
@@ -399,7 +331,7 @@ class StreamApi @Inject constructor(
         }
 
         val rootResult = runCatching { fetchPlaylistRoot(browseId) }
-        val (root, authenticatedAs) = rootResult.getOrNull() ?: run {
+        val root = rootResult.getOrNull() ?: run {
             val cause = rootResult.exceptionOrNull()?.javaClass?.simpleName
                 ?: "null-response"
             android.util.Log.w(
@@ -485,7 +417,7 @@ class StreamApi @Inject constructor(
             var nextPage: JsonObject? = null
             for (attempt in 1..3) {
                 try {
-                    nextPage = browseContinuation(currentToken, authenticated = authenticatedAs)
+                    nextPage = browseContinuation(currentToken)
                     break
                 } catch (cancellation: kotlinx.coroutines.CancellationException) {
                     throw cancellation
@@ -607,47 +539,29 @@ class StreamApi @Inject constructor(
             rawId.startsWith("VL") || rawId.startsWith("RDCLAK") || rawId.startsWith("FE") || rawId.startsWith("MPRE") || rawId.startsWith("UC") -> rawId
             else -> "VL$rawId"
         }
-        val root = fetchPlaylistRoot(browseId)?.first ?: return@withContext null
+        val root = fetchPlaylistRoot(browseId) ?: return@withContext null
         extractArtworkFromHeader(playlistHeader(root), root)
             ?: parseSongRenderers(root).firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
     }
 
-    /** A single authenticated browse for visible community cards; no playlist pagination. */
+    /** A single browse for visible community cards; no playlist pagination. */
     suspend fun fetchPlaylistPreview(playlistId: String): PlaylistPreview? = withContext(Dispatchers.IO) {
         val id = playlistId.removePrefix("VL").trim()
         if (id.isEmpty()) return@withContext null
-        parsePlaylistPreview(browseRoot("VL$id", authenticated = ytAuth.connection.value.isConnected))
+        parsePlaylistPreview(browseRoot("VL$id"))
     }
 
-    private suspend fun fetchPlaylistRoot(browseId: String): Pair<JsonElement, Boolean>? {
+    private suspend fun fetchPlaylistRoot(browseId: String): JsonElement? {
         val isLiked = app.tunvio.data.playlist.PlaylistImportManager.isYtLikedId(browseId)
-        if (ytAuth.connection.value.isConnected) {
-            runCatching { browseRoot(browseId, authenticated = true) }.getOrNull()?.let {
-                if (hasPlaylistContent(it)) return it to true
-            }
-            if (isLiked) {
-                if (browseId != "FEmusic_liked_videos") {
-                    runCatching { browseRoot("FEmusic_liked_videos", authenticated = true) }.getOrNull()?.let {
-                        if (hasPlaylistContent(it)) return it to true
-                    }
-                }
-                if (browseId != YT_LIKED_BROWSE_ID) {
-                    runCatching { browseRoot(YT_LIKED_BROWSE_ID, authenticated = true) }.getOrNull()?.let {
-                        if (hasPlaylistContent(it)) return it to true
-                    }
-                }
-            }
-        }
-        runCatching { browseRoot(browseId, authenticated = false) }.getOrNull()?.let {
-            if (hasPlaylistContent(it)) return it to false
+        runCatching { browseRoot(browseId) }.getOrNull()?.let {
+            if (hasPlaylistContent(it)) return it
         }
         // RDCLAK / RD-prefixed IDs (radio/mix) or Liked Music fall back to the "next" endpoint
         if (browseId.startsWith("RDCLAK") || browseId.startsWith("RD") || isLiked) {
             // The liked list is browsed as "VLM"; "LM" is not a browse id.
             val playlistId = if (isLiked) "VLM" else browseId.removePrefix("VL")
-            val auth = ytAuth.connection.value.isConnected
-            runCatching { fetchPlaylistViaNext(playlistId, authenticated = auth) }.getOrNull()?.let {
-                return it to auth
+            runCatching { fetchPlaylistViaNext(playlistId) }.getOrNull()?.let {
+                return it
             }
         }
         return null
@@ -660,7 +574,7 @@ class StreamApi @Inject constructor(
      * Resolves a playlist (RDCLAK…, RD… radio/mix or Liked Music fallback)
      * through the `next` endpoint when browse fails or returns no tracks.
      */
-    private suspend fun fetchPlaylistViaNext(playlistId: String, authenticated: Boolean = false): JsonElement? {
+    private suspend fun fetchPlaylistViaNext(playlistId: String): JsonElement? {
         val config = getWebConfig()
         val root = post(
             url = "$MUSIC_API/next?key=${config.apiKey}&prettyPrint=false",
@@ -672,7 +586,6 @@ class StreamApi @Inject constructor(
             clientName = "WEB_REMIX",
             clientVersion = config.clientVersion,
             userAgent = WEB_USER_AGENT,
-            authenticated = authenticated,
             callTimeoutMs = RELATED_REQUEST_TIMEOUT_MS,
         )
         // Sanity-check: the response must contain at least one track renderer.
@@ -868,94 +781,9 @@ class StreamApi @Inject constructor(
         return null
     }
 
-    /** The account's own library playlists (FEmusic_liked_playlists). */
-    suspend fun fetchLibraryPlaylists(): List<YouTubePlaylistSummary> = withContext(Dispatchers.IO) {
-        val config = getWebConfig()
-        // Let the initial request failure propagate. Treating a network/auth
-        // failure as a real empty library made valid playlists flash away.
-        val root = post(
-            url = "$MUSIC_API/browse?key=${config.apiKey}&prettyPrint=false",
-            body = buildJsonObject {
-                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                put("browseId", LIBRARY_PLAYLISTS_BROWSE_ID)
-            },
-            clientName = "WEB_REMIX",
-            clientVersion = config.clientVersion,
-            userAgent = WEB_USER_AGENT,
-            authenticated = true,
-        )
-
-        val summaries = parsePlaylistRenderers(root).toMutableList()
-        var token = genericContinuationToken(root)
-        var page = 0
-        while (!token.isNullOrBlank() && page < 20) {
-            val nextPage = runCatching {
-                post(
-                    url = "$MUSIC_API/browse?key=${config.apiKey}&prettyPrint=false",
-                    body = buildJsonObject {
-                        put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                        put("browseId", LIBRARY_PLAYLISTS_BROWSE_ID)
-                        put("continuation", token)
-                    },
-                    clientName = "WEB_REMIX",
-                    clientVersion = config.clientVersion,
-                    userAgent = WEB_USER_AGENT,
-                    authenticated = true,
-                )
-            }.getOrNull() ?: break
-            summaries += parsePlaylistRenderers(nextPage)
-            token = genericContinuationToken(nextPage)
-            page++
-        }
-        summaries.distinctBy { it.id }.filter { it.id.isNotBlank() }
-    }
-
-    /** Read-only signals and playable Home-feed candidates from a connected
-     * account. Each request is isolated so a missing surface cannot break the
-     * remaining signals or the normal recommendation fallback. */
-    suspend fun fetchTasteSignals(
-        recentLimit: Int = 30,
-        likedLimit: Int = 24,
-        feedLimit: Int = 40,
-    ): YtMusicTasteSignals = withContext(Dispatchers.IO) {
-        if (!ytAuth.connection.value.isConnected) return@withContext YtMusicTasteSignals()
-        kotlinx.coroutines.coroutineScope {
-            val recent = async {
-                runCatching { parseSongRenderers(browseRoot(YT_HISTORY_BROWSE_ID, authenticated = true)) }
-                    .getOrDefault(emptyList())
-                    .distinctBy { it.videoId }
-                    .take(recentLimit.coerceIn(0, 50))
-            }
-            val liked = async {
-                runCatching {
-                    val root = runCatching { browseRoot(YT_LIKED_BROWSE_ID, authenticated = true) }
-                        .getOrNull()?.takeIf { parseSongRenderers(it).isNotEmpty() }
-                        ?: browseRoot("FEmusic_liked_videos", authenticated = true)
-                    parseSongRenderers(root)
-                }
-                    .getOrDefault(emptyList())
-                    .distinctBy { it.videoId }
-                    .take(likedLimit.coerceIn(0, 50))
-            }
-            val feed = async {
-                runCatching {
-                    parseHomeFeedSongs(browseRoot(YT_HOME_BROWSE_ID, authenticated = true))
-                }
-                    .getOrDefault(emptyList())
-                    .distinctBy { it.videoId }
-                    .take(feedLimit.coerceIn(0, 60))
-            }
-            YtMusicTasteSignals(
-                recentTracks = recent.await(),
-                likedTracks = liked.await(),
-                feedTracks = feed.await(),
-            )
-        }
-    }
-
     suspend fun fetchNewReleases(): List<YouTubePlaylistSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val root = browseRoot(YT_NEW_RELEASES_BROWSE_ID, authenticated = ytAuth.connection.value.isConnected)
+            val root = browseRoot(YT_NEW_RELEASES_BROWSE_ID)
             parsePlaylistRenderers(root)
         }.getOrDefault(emptyList())
     }
@@ -967,11 +795,10 @@ class StreamApi @Inject constructor(
     )
 
     suspend fun fetchNewReleasesPage(continuationToken: String? = null): NewReleasesBrowseBatch = withContext(Dispatchers.IO) {
-        val isAuth = ytAuth.connection.value.isConnected
         val root = if (!continuationToken.isNullOrBlank()) {
-            browseContinuation(continuationToken, authenticated = isAuth)
+            browseContinuation(continuationToken)
         } else {
-            browseRoot(YT_NEW_RELEASES_BROWSE_ID, authenticated = isAuth)
+            browseRoot(YT_NEW_RELEASES_BROWSE_ID)
         }
         val directTracks = (parseSongRenderers(root) + parseHomeFeedSongs(root)).distinctBy { it.videoId }
         val albums = parsePlaylistRenderers(root)
@@ -981,11 +808,10 @@ class StreamApi @Inject constructor(
 
 
     suspend fun fetchNewReleasesAlbumsGrid(continuationToken: String? = null): Pair<List<YouTubePlaylistSummary>, String?> = withContext(Dispatchers.IO) {
-        val isAuth = ytAuth.connection.value.isConnected
         val root = if (!continuationToken.isNullOrBlank()) {
-            browseContinuation(continuationToken, authenticated = isAuth)
+            browseContinuation(continuationToken)
         } else {
-            browseRoot("FEmusic_new_releases_albums", authenticated = isAuth)
+            browseRoot("FEmusic_new_releases_albums")
         }
         val albums = parsePlaylistRenderers(root)
         val nextToken = genericContinuationToken(root)
@@ -995,33 +821,28 @@ class StreamApi @Inject constructor(
 
     suspend fun fetchCharts(): List<YouTubeMusicTrack> = withContext(Dispatchers.IO) {
         runCatching {
-            val root = browseRoot(YT_CHARTS_BROWSE_ID, authenticated = false)
+            val root = browseRoot(YT_CHARTS_BROWSE_ID)
             parseSongRenderers(root)
         }.getOrDefault(emptyList())
     }
 
     suspend fun fetchHomeMixes(): List<YouTubePlaylistSummary> = withContext(Dispatchers.IO) {
-        val isAuth = ytAuth.connection.value.isConnected
         runCatching {
-            val root = browseRoot(YT_HOME_BROWSE_ID, authenticated = isAuth)
+            val root = browseRoot(YT_HOME_BROWSE_ID)
             parsePlaylistRenderers(root)
         }.getOrDefault(emptyList())
     }
 
     suspend fun fetchHomeSongs(): List<YouTubeMusicTrack> = withContext(Dispatchers.IO) {
-        val isAuth = ytAuth.connection.value.isConnected
         runCatching {
-            val root = browseRoot(YT_HOME_BROWSE_ID, authenticated = isAuth)
+            val root = browseRoot(YT_HOME_BROWSE_ID)
             parseHomeFeedSongs(root)
         }.getOrDefault(emptyList())
     }
 
     suspend fun fetchHomeShelves(): List<HomeShelf> = withContext(Dispatchers.IO) {
-        val isAuth = ytAuth.connection.value.isConnected
         val root = runCatching {
-            browseRoot(YT_HOME_BROWSE_ID, authenticated = isAuth)
-        }.recoverCatching { error ->
-            if (isAuth) browseRoot(YT_HOME_BROWSE_ID, authenticated = false) else throw error
+            browseRoot(YT_HOME_BROWSE_ID)
         }.getOrNull()
 
         if (root == null) emptyList() else runCatching { parseHomeShelves(root) }.getOrDefault(emptyList())
@@ -1030,14 +851,10 @@ class StreamApi @Inject constructor(
     /**
      * Fetches the default YouTube Music Home page: native shelves, mood/activity chips,
      * and continuation token for pagination. Reuses the existing shelf parser.
-     * Uses the same authenticated/guest handling with automatic fallback to guest mode on auth failure.
      */
     suspend fun fetchHomePage(): HomePage = withContext(Dispatchers.IO) {
-        val isAuth = ytAuth.connection.value.isConnected
         val root = runCatching {
-            browseRoot(YT_HOME_BROWSE_ID, authenticated = isAuth)
-        }.recoverCatching { error ->
-            if (isAuth) browseRoot(YT_HOME_BROWSE_ID, authenticated = false) else throw error
+            browseRoot(YT_HOME_BROWSE_ID)
         }.getOrNull()
 
         if (root == null) return@withContext HomePage()
@@ -1058,15 +875,11 @@ class StreamApi @Inject constructor(
     /**
      * Fetches the next page of YouTube Music Home carousel shelves using [token].
      * Returns additional shelves and the next continuation token if available.
-     * Preserves authenticated context with fallback to guest mode on auth failure.
      */
     suspend fun fetchHomeContinuation(token: String): HomePage = withContext(Dispatchers.IO) {
         if (token.isBlank()) return@withContext HomePage()
-        val isAuth = ytAuth.connection.value.isConnected
         val root = runCatching {
-            browseContinuation(token, authenticated = isAuth)
-        }.recoverCatching { error ->
-            if (isAuth) browseContinuation(token, authenticated = false) else throw error
+            browseContinuation(token)
         }.getOrNull()
 
         if (root == null) return@withContext HomePage()
@@ -1085,17 +898,12 @@ class StreamApi @Inject constructor(
     /**
      * Fetches the YouTube Music Home page filtered by a mood/activity [chip].
      * Passes the dynamic chip params from YTM's response to the browse endpoint.
-     * Uses the same authenticated/guest handling with automatic fallback to guest mode on auth failure.
      */
     suspend fun fetchHomeChip(chip: HomeChip): HomePage = withContext(Dispatchers.IO) {
         val browseId = chip.browseId?.takeIf { it.isNotBlank() } ?: YT_HOME_BROWSE_ID
         val params = chip.params?.takeIf { it.isNotBlank() }
-        val isAuth = ytAuth.connection.value.isConnected
-
         val root = runCatching {
-            browseRoot(browseId, authenticated = isAuth, params = params)
-        }.recoverCatching { error ->
-            if (isAuth) browseRoot(browseId, authenticated = false, params = params) else throw error
+            browseRoot(browseId, params = params)
         }.getOrNull()
 
         if (root == null) return@withContext HomePage()
@@ -1112,653 +920,7 @@ class StreamApi @Inject constructor(
         )
     }
 
-    /**
-     * Returns the per-play `videostatsPlaybackUrl` tracking URL for [videoId]
-     * from an AUTHENTICATED `player` response, or null when there is no
-     * connected account or the response carries no tracking URL.
-     *
-     * This mirrors ytmusicapi's `get_song` + `add_history_item` pair: history
-     * is registered by GET-ing this URL (see [submitHistoryPlayback]), never
-     * by merely fetching the song, resolving its stream, or reading history.
-     * The player call MUST be authenticated — per ytmusicapi issue #703 an
-     * anonymous player response yields a tracking URL whose ping returns 204
-     * yet never lands in history.
-     */
-    suspend fun fetchHistoryTrackingUrl(videoId: String, account: YtConnection): String? = withContext(Dispatchers.IO) {
-        if (!account.isConnected || ytAuth.connection.value != account) return@withContext null
-        val config = getWebConfig()
-        val root = post(
-            url = "$MUSIC_API/player?key=${config.apiKey}&prettyPrint=false",
-            body = buildJsonObject {
-                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                put("videoId", videoId)
-                put("playbackContext", buildJsonObject {
-                    put("contentPlaybackContext", buildJsonObject {
-                        // Same default signature timestamp used by ytmusicapi's get_song.
-                        put("signatureTimestamp", System.currentTimeMillis() / 86_400_000L - 1L)
-                    })
-                })
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-            },
-            clientName = "WEB_REMIX",
-            clientVersion = config.clientVersion,
-            userAgent = WEB_USER_AGENT,
-            authenticated = true,
-            authenticatedAccount = account,
-            visitorData = config.visitorData,
-        )
-        root.obj("playbackTracking")?.obj("videostatsPlaybackUrl")?.string("baseUrl")
-    }
-
-    /**
-     * Registers one listen by GET-ing a [trackingBaseUrl] previously obtained
-     * from [fetchHistoryTrackingUrl], mirroring ytmusicapi's
-     * `add_history_item` (`ver=2`, `c=WEB_REMIX`, random 16-char `cpn`).
-     *
-     * @return the HTTP status code. 2xx means YouTube accepted the ping
-     *   (204 in practice). Note the upstream caveat (ytmusicapi #703): 204
-     *   can also be returned when nothing is recorded, which is why callers
-     *   must only submit URLs from authenticated player responses.
-     *
-     * Privacy: the tracking URL and account cookies are authenticating
-     * material — this function never logs them, only the resulting code.
-     */
-    suspend fun submitHistoryPlayback(trackingBaseUrl: String, cpn: String, account: YtConnection): Int =
-        withContext(Dispatchers.IO) {
-            currentCoroutineContext().ensureActive()
-            if (!account.isConnected || ytAuth.connection.value != account) {
-                throw kotlinx.coroutines.CancellationException("YouTube account changed")
-            }
-            val base = trackingBaseUrl.toHttpUrlOrNull()
-                ?: throw IOException("Invalid history tracking URL")
-            require(base.isHttps && (base.host == "youtube.com" || base.host.endsWith(".youtube.com"))) {
-                "Unexpected history tracking host"
-            }
-            val url = base.newBuilder()
-                .setQueryParameter("ver", "2")
-                .setQueryParameter("c", "WEB_REMIX")
-                .setQueryParameter("cpn", cpn)
-                .build()
-            val builder = Request.Builder()
-                .url(url)
-                .get()
-                .header("User-Agent", WEB_USER_AGENT)
-                .header("Origin", YOUTUBE_MUSIC_ORIGIN)
-                .header("X-Origin", YOUTUBE_MUSIC_ORIGIN)
-                .header("Referer", "$YOUTUBE_MUSIC_ORIGIN/")
-            // Same account surface as every other authenticated call: the
-            // ping is attributed to whoever owns these cookies.
-            ytAuth.cookieHeaderValue(account)?.let { builder.header("Cookie", it) }
-            ytAuth.authorizationHeaderValue(account = account)?.let { builder.header("Authorization", it) }
-            val historyPageId = account.pageId.takeIf { it.isNotBlank() }
-            if (historyPageId != null) {
-                builder.header("X-Goog-PageId", historyPageId)
-                builder.header("X-Goog-AuthUser", (account.authUserIndex ?: 0).toString())
-            } else {
-                account.authUserIndex?.let { builder.header("X-Goog-AuthUser", it.toString()) }
-            }
-            webConfig?.visitorData?.let { builder.header("X-Goog-Visitor-Id", it) }
-            val call = innerTubeClient.newCall(builder.build())
-            call.timeout().timeout(HISTORY_PING_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation { call.cancel() }
-                call.enqueue(object : okhttp3.Callback {
-                    override fun onFailure(call: okhttp3.Call, e: IOException) {
-                        if (continuation.isActive) continuation.resumeWithException(e)
-                    }
-
-                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
-                        response.use {
-                            if (continuation.isActive) continuation.resume(it.code)
-                        }
-                    }
-                })
-            }
-        }
-
-    /** Identity of the signed-in account (account_menu endpoint). */
-    suspend fun fetchAccountInfo(): YtAccountInfo? = withContext(Dispatchers.IO) {
-        if (!ytAuth.connection.value.isConnected) return@withContext null
-        val config = getWebConfig()
-        val root = runCatching {
-            post(
-                url = "$MUSIC_API/account/account_menu?key=${config.apiKey}&prettyPrint=false",
-                body = buildJsonObject {
-                    put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                },
-                clientName = "WEB_REMIX",
-                clientVersion = config.clientVersion,
-                userAgent = WEB_USER_AGENT,
-                authenticated = true,
-            )
-        }.getOrNull() ?: return@withContext null
-
-        val headers = mutableListOf<JsonObject>()
-        collectObjects(root, "activeAccountHeaderRenderer", headers)
-        val header = headers.firstOrNull() ?: return@withContext null
-        val accountName = header.obj("accountName")?.array("runs")?.firstOrNull()
-            ?.asObject()?.string("text")?.trim().orEmpty()
-        if (accountName.isBlank()) return@withContext null
-        YtAccountInfo(
-            accountName = accountName,
-            channelHandle = header.obj("channelHandle")?.array("runs")?.firstOrNull()
-                ?.asObject()?.string("text"),
-            photoUrl = header.obj("accountPhoto")?.obj("thumbnails")?.array("thumbnails")
-                ?.lastOrNull()?.asObject()?.string("url"),
-        )
-    }
-
-    /**
-     * Every channel/profile switchable inside the current session, active
-     * entry first. Primary source is `GET /getAccountSwitcherEndpoint` — the
-     * same endpoint music.youtube.com fires on the avatar → switch-account
-     * button — whose `accountItem` entries carry the brand-channel delegation
-     * token (`pageIdToken.pageId`, surfaced in the web client's
-     * `signin?...&pageid=` switch request) and/or a multi-login
-     * `authuser=N` index. `account_menu` (`accountItemRenderer` /
-     * `onBehalfOfUser`) is kept as a fallback. Cookies stay identical across
-     * channels, which is why cookie-only clients are stuck on the first one.
-     */
-    suspend fun fetchAvailableChannels(): List<YtChannelOption> = withContext(Dispatchers.IO) {
-        if (!ytAuth.connection.value.isConnected) return@withContext emptyList()
-        val config = getWebConfig()
-        val switcherRoot = runCatching { fetchAccountSwitcherRoot(config) }.getOrNull()
-        val switcherOptions = switcherRoot?.let(::parseAccountSwitcherChannels).orEmpty()
-        if (switcherOptions.isNotEmpty()) return@withContext markActiveChannel(switcherOptions)
-
-        val root = runCatching {
-            post(
-                url = "$MUSIC_API/account/account_menu?key=${config.apiKey}&prettyPrint=false",
-                body = buildJsonObject {
-                    put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                },
-                clientName = "WEB_REMIX",
-                clientVersion = config.clientVersion,
-                userAgent = WEB_USER_AGENT,
-                authenticated = true,
-            )
-        }.getOrNull() ?: return@withContext emptyList()
-
-        val options = mutableListOf<YtChannelOption>()
-        // Active session channel — the baseline "default" choice.
-        val activeHeaders = mutableListOf<JsonObject>()
-        collectObjects(root, "activeAccountHeaderRenderer", activeHeaders)
-        activeHeaders.firstOrNull()?.let { header ->
-            val name = header.obj("accountName")?.array("runs")?.firstOrNull()
-                ?.asObject()?.string("text")?.trim().orEmpty()
-            if (name.isNotBlank()) {
-                options += YtChannelOption(
-                    accountName = name,
-                    channelHandle = header.obj("channelHandle")?.array("runs")?.firstOrNull()
-                        ?.asObject()?.string("text"),
-                    photoUrl = header.obj("accountPhoto")?.obj("thumbnails")?.array("thumbnails")
-                        ?.lastOrNull()?.asObject()?.string("url"),
-                    isActive = true,
-                )
-            }
-        }
-
-        val items = mutableListOf<JsonObject>()
-        collectObjects(root, "accountItemRenderer", items)
-        for (item in items) {
-            val name = item.obj("accountName")?.string("simpleText")?.trim()
-                ?: item.obj("accountName")?.array("runs")?.firstOrNull()
-                    ?.asObject()?.string("text")?.trim()
-                ?: continue
-            if (name.isBlank()) continue
-            val (channelId, authUser) = findChannelToken(item)
-            val photo = item.obj("accountPhoto")?.obj("thumbnails")?.array("thumbnails")
-                ?.lastOrNull()?.asObject()?.string("url")
-                ?: extractThumbnailsUrl(item)
-            val handle = item.obj("channelHandle")?.array("runs")?.firstOrNull()
-                ?.asObject()?.string("text")
-            // Skip the row that merely repeats the active session entry.
-            if (channelId == null && authUser == null &&
-                options.any { it.accountName.equals(name, ignoreCase = true) }
-            ) continue
-            options += YtChannelOption(
-                channelId = channelId,
-                authUserIndex = authUser,
-                accountName = name,
-                channelHandle = handle,
-                photoUrl = photo,
-                isActive = false,
-            )
-        }
-        markActiveChannel(
-            options.distinctBy { Triple(it.channelId, it.authUserIndex, it.accountName.lowercase()) },
-        )
-    }
-
-    /**
-     * GETs music.youtube.com's own account-switcher endpoint (the one the
-     * avatar → switch-account button fires), which answers as `)]}\'` +
-     * `{"code":"SUCCESS","data":{...}}`. Returns the `data` subtree, or
-     * throws on any failure (callers fall back to `account_menu`).
-     */
-    private suspend fun fetchAccountSwitcherRoot(config: WebConfig): JsonObject = withContext(Dispatchers.IO) {
-        currentCoroutineContext().ensureActive()
-        val account = ytAuth.connection.value
-        if (!account.isConnected) throw IOException("YouTube Music not connected")
-        val builder = Request.Builder()
-            .url("$YOUTUBE_MUSIC_ORIGIN/getAccountSwitcherEndpoint")
-            .get()
-            .header("User-Agent", WEB_USER_AGENT)
-            .header("Origin", YOUTUBE_MUSIC_ORIGIN)
-            .header("Referer", "$YOUTUBE_MUSIC_ORIGIN/")
-            .header("X-YouTube-Client-Name", CLIENT_IDS["WEB_REMIX"] ?: "WEB_REMIX")
-            .header("X-YouTube-Client-Version", config.clientVersion)
-        ytAuth.cookieHeaderValue(account)?.let { builder.header("Cookie", it) }
-        ytAuth.authorizationHeaderValue(account = account)?.let { builder.header("Authorization", it) }
-        // The web client always sends an explicit authuser here (0 for the
-        // first login); brand rows under it carry `authuser=0&pageid=...`.
-        builder.header("X-Goog-AuthUser", (account.authUserIndex ?: 0).toString())
-        webConfig?.visitorData?.let { builder.header("X-Goog-Visitor-Id", it) }
-        val call = innerTubeClient.newCall(builder.build())
-        call.timeout().timeout(ACCOUNT_SWITCHER_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        val (status, text) = call.readResponseBody()
-        if (status !in 200..299) throw InnerTubeHttpException(status)
-        // Anti-hijack prefix (`)]}\'`): the JSON payload starts at the first `{`.
-        val body = text.substringAfter('{', missingDelimiterValue = "")
-        if (body.isEmpty()) throw IOException("Empty account switcher response")
-        val parsed = try {
-            json.parseToJsonElement("{$body").jsonObject
-        } catch (error: Exception) {
-            throw IOException("Invalid account switcher response", error)
-        }
-        if (parsed["code"]?.jsonPrimitive?.contentOrNull != "SUCCESS") {
-            throw IOException("Account switcher rejected session")
-        }
-        parsed["data"]?.jsonObject ?: parsed
-    }
-
-    /**
-     * Parses `getAccountSwitcherEndpoint` rows (`accountItem`, not
-     * `accountItemRenderer`). Brand channels carry
-     * `supportedTokens[].pageIdToken.pageId`; the main channel has no
-     * `pageIdToken`. Multi-login index comes from
-     * `accountSigninToken.signinUrl`'s `authuser=N` (brand rows under the
-     * first login carry `authuser=0&pageid=...`).
-     */
-    private fun parseAccountSwitcherChannels(root: JsonObject): List<YtChannelOption> {
-        val items = mutableListOf<JsonObject>()
-        collectObjects(root, "accountItem", items)
-        if (items.isEmpty()) return emptyList()
-        val options = mutableListOf<YtChannelOption>()
-        for (item in items) {
-            val name = item.obj("accountName")?.string("simpleText")?.trim()
-                ?: item.obj("accountName")?.array("runs")?.firstOrNull()
-                    ?.asObject()?.string("text")?.trim()
-                ?: continue
-            if (name.isBlank()) continue
-            // "Other accounts" rows without a channel are still useful as
-            // multi-login targets, but nameless rows never are.
-            val (pageId, authUser, isSelected) = findSwitcherToken(item)
-            val photo = item.obj("accountPhoto")?.obj("thumbnails")?.array("thumbnails")
-                ?.lastOrNull()?.asObject()?.string("url")
-                ?: extractThumbnailsUrl(item)
-            val handle = item.obj("channelHandle")?.array("runs")?.firstOrNull()
-                ?.asObject()?.string("text")
-            options += YtChannelOption(
-                channelId = null,
-                authUserIndex = authUser,
-                accountName = name,
-                channelHandle = handle,
-                photoUrl = photo,
-                isActive = isSelected,
-                pageId = pageId.orEmpty(),
-            )
-        }
-        return options.distinctBy { Triple(it.pageId, it.authUserIndex, it.accountName.lowercase()) }
-    }
-
-    /** Marks the locally selected channel active (server `isSelected` is only
-     *  a fallback for fresh logins — we switch per-request, never server-side). */
-    private fun markActiveChannel(options: List<YtChannelOption>): List<YtChannelOption> {
-        if (options.isEmpty()) return options
-        val current = ytAuth.connection.value
-        val matchIndex = options.indexOfFirst { option ->
-            option.pageId == current.pageId &&
-                option.channelId == current.onBehalfOfUser &&
-                option.authUserIndex == current.authUserIndex
-        }
-        val resolved = if (matchIndex >= 0) {
-            options.mapIndexed { index, option -> option.copy(isActive = index == matchIndex) }
-        } else if (options.none { it.isActive }) {
-            // No stored selection and no server hint: default (blank pageId) first.
-            options.mapIndexed { index, option ->
-                option.copy(isActive = index == options.indexOfFirst { it.pageId.isBlank() }.takeIf { it >= 0 } ?: 0)
-            }
-        } else {
-            options
-        }
-        return resolved.sortedByDescending { it.isActive }
-    }
-
-    private data class SwitcherToken(
-        val pageId: String?,
-        val authUserIndex: Int?,
-        val isSelected: Boolean,
-    )
-
-    private fun findSwitcherToken(item: JsonObject): SwitcherToken {
-        var pageId: String? = null
-        var pageIdFromUrl: String? = null
-        var authUser: Int? = null
-        var isSelected = false
-        fun visit(element: JsonElement) {
-            when (element) {
-                is JsonObject -> element.forEach { (key, child) ->
-                    if (child is JsonPrimitive && child.isString) {
-                        val value = child.contentOrNull.orEmpty()
-                        when (key) {
-                            "pageId" -> if (pageId == null && value.isNotBlank()) pageId = value
-                            "signinUrl", "signinurl" -> {
-                                if (authUser == null) {
-                                    Regex("authuser=(\\d+)").find(value)?.groupValues
-                                        ?.getOrNull(1)?.toIntOrNull()?.let { authUser = it }
-                                }
-                                if (pageIdFromUrl == null) {
-                                    Regex("[?&]pageid=(\\d+)").find(value)?.groupValues
-                                        ?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { pageIdFromUrl = it }
-                                }
-                            }
-                        }
-                        if (authUser == null) {
-                            Regex("authuser=(\\d+)").find(value)?.groupValues
-                                ?.getOrNull(1)?.toIntOrNull()?.let { authUser = it }
-                        }
-                    } else if (child is JsonPrimitive) {
-                        if (key == "isSelected" && child.toString() == "true") isSelected = true
-                    }
-                    visit(child)
-                }
-                is JsonArray -> element.forEach(::visit)
-                else -> Unit
-            }
-        }
-        visit(item)
-        return SwitcherToken(pageId ?: pageIdFromUrl, authUser, isSelected)
-    }
-
-    /** Scoped search for a channel delegation token inside one menu entry. */
-    private fun findChannelToken(item: JsonObject): Pair<String?, Int?> {
-        var onBehalf: String? = null
-        var channelId: String? = null
-        var browseId: String? = null
-        var authUser: Int? = null
-        fun visit(element: JsonElement) {
-            when (element) {
-                is JsonObject -> element.forEach { (key, child) ->
-                    if (child is JsonPrimitive && child.isString) {
-                        val value = child.contentOrNull.orEmpty()
-                        when (key) {
-                            "onBehalfOfUser" -> if (value.isNotBlank()) onBehalf = value
-                            "channelId" -> if (value.isChannelId()) channelId = value
-                            "browseId" -> if (value.isChannelId()) browseId = value
-                        }
-                        if (authUser == null) {
-                            Regex("authuser=(\\d+)").find(value)?.groupValues
-                                ?.getOrNull(1)?.toIntOrNull()?.let { authUser = it }
-                        }
-                    }
-                    visit(child)
-                }
-                is JsonArray -> element.forEach(::visit)
-                else -> Unit
-            }
-        }
-        visit(item)
-        return Pair(onBehalf ?: channelId ?: browseId, authUser)
-    }
-
-    private fun String.isChannelId(): Boolean =
-        startsWith("UC") && length >= 20 && all { it.isLetterOrDigit() || it == '_' || it == '-' }
-
-    /** Creates a PRIVATE playlist owned by the connected account; returns its id. */
-    suspend fun createRemotePlaylist(title: String): String? = withContext(Dispatchers.IO) {
-        if (!ytAuth.connection.value.isConnected) return@withContext null
-        val cleanTitle = title.replace("<", "(").replace(">", ")").take(150)
-            .ifBlank { "Tunvio Playlist" }
-        val config = getWebConfig()
-        val root = runCatching {
-            post(
-                url = "$MUSIC_API/playlist/create?key=${config.apiKey}&prettyPrint=false",
-                body = buildJsonObject {
-                    put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                    put("title", cleanTitle)
-                    put("privacyStatus", "PRIVATE")
-                },
-                clientName = "WEB_REMIX",
-                clientVersion = config.clientVersion,
-                userAgent = WEB_USER_AGENT,
-                authenticated = true,
-            )
-        }.onFailure {
-            android.util.Log.w(PLAYLIST_LOG_TAG, "createRemotePlaylist failed for \"$cleanTitle\"", it)
-        }.getOrNull() ?: return@withContext null
-        root.string("playlistId")?.takeIf { it.isNotBlank() }
-            ?: findString(root, "playlistId")?.takeIf { it.isNotBlank() }
-    }
-
-    /** Renames an owned remote playlist via ACTION_SET_PLAYLIST_NAME. */
-    suspend fun renameRemotePlaylist(playlistId: String, title: String): Boolean = withContext(Dispatchers.IO) {
-        editRemotePlaylist(
-            playlistId = playlistId,
-            actions = listOf(buildJsonObject {
-                put("action", "ACTION_SET_PLAYLIST_NAME")
-                put("playlistName", title.take(150))
-            }),
-        )
-    }
-
-    /** Deletes a remote playlist owned by the connected account. */
-    suspend fun deleteRemotePlaylist(playlistId: String): Boolean = withContext(Dispatchers.IO) {
-        if (!ytAuth.connection.value.isConnected) return@withContext false
-        val config = getWebConfig()
-        // HTTP success is authoritative for this endpoint; some responses omit
-        // the "status" field entirely, so don't require it.
-        runCatching {
-            post(
-                url = "$MUSIC_API/playlist/delete?key=${config.apiKey}&prettyPrint=false",
-                body = buildJsonObject {
-                    put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                    put("playlistId", playlistId)
-                },
-                clientName = "WEB_REMIX",
-                clientVersion = config.clientVersion,
-                userAgent = WEB_USER_AGENT,
-                authenticated = true,
-            )
-            true
-        }.getOrDefault(false)
-    }
-
-    /** Appends videos (deduped server-side); batched at InnerTube's ~50 actions/request. */
-    suspend fun addVideosToRemotePlaylist(playlistId: String, videoIds: List<String>): Boolean =
-        withContext(Dispatchers.IO) {
-            if (videoIds.isEmpty()) return@withContext true
-            videoIds.chunked(WRITE_ACTIONS_PER_REQUEST).all { chunk ->
-                editRemotePlaylist(
-                    playlistId = playlistId,
-                    actions = chunk.map { videoId ->
-                        buildJsonObject {
-                            put("action", "ACTION_ADD_VIDEO")
-                            put("addedVideoId", videoId)
-                            put("dedupeOption", "DEDUPE_OPTION_SKIP")
-                        }
-                    },
-                )
-            }
-        }
-
-    /** Removes entries by their per-entry setVideoId (from [fetchOwnedPlaylist]). */
-    suspend fun removeVideosFromRemotePlaylist(
-        playlistId: String,
-        removals: List<Pair<String, String>>,
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (removals.isEmpty()) return@withContext true
-        removals.chunked(WRITE_ACTIONS_PER_REQUEST).all { chunk ->
-            editRemotePlaylist(
-                playlistId = playlistId,
-                actions = chunk.map { (setVideoId, removedVideoId) ->
-                    buildJsonObject {
-                        put("action", "ACTION_REMOVE_VIDEO")
-                        put("setVideoId", setVideoId)
-                        put("removedVideoId", removedVideoId)
-                    }
-                },
-            )
-        }
-    }
-
-    /**
-     * Likes a video on the connected YouTube Music account (the same
-     * `like/like` the web player posts). Best effort: a failure returns
-     * false for the caller to report, never throws.
-     */
-    suspend fun likeVideo(videoId: String): Boolean = setVideoLiked(videoId, liked = true)
-
-    /** Clears a like (unliking in the player removes it on YouTube too). */
-    suspend fun removeVideoLike(videoId: String): Boolean = setVideoLiked(videoId, liked = false)
-
-    private suspend fun setVideoLiked(videoId: String, liked: Boolean): Boolean =
-        withContext(Dispatchers.IO) {
-            if (videoId.isBlank()) return@withContext false
-            if (!ytAuth.connection.value.isConnected) return@withContext false
-            val config = getWebConfig()
-            val endpoint = if (liked) LIKE_ENDPOINT else REMOVE_LIKE_ENDPOINT
-            runCatching {
-                post(
-                    url = "$MUSIC_API/$endpoint?key=${config.apiKey}&prettyPrint=false",
-                    body = buildJsonObject {
-                        put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                        put("target", likeTargetBody(videoId))
-                    },
-                    clientName = "WEB_REMIX",
-                    clientVersion = config.clientVersion,
-                    userAgent = WEB_USER_AGENT,
-                    authenticated = true,
-                )
-                true
-            }.onFailure {
-                android.util.Log.w(PLAYLIST_LOG_TAG, "$endpoint failed for $videoId", it)
-            }.getOrDefault(false)
-        }
-
-    /** Reads back an OWNED playlist with each item's setVideoId for diffs/removals. */
-    suspend fun fetchOwnedPlaylist(
-        playlistIdOrUrl: String,
-        stopAfterVideoId: String? = null,
-    ): YtOwnedPlaylist? = withContext(Dispatchers.IO) {
-        if (!ytAuth.connection.value.isConnected) return@withContext null
-        val rawId = extractPlaylistId(playlistIdOrUrl)
-        if (rawId.isBlank()) return@withContext null
-        val browseId = when {
-            rawId.startsWith("VL") || rawId.startsWith("RDCLAK") || rawId.startsWith("FE") || rawId.startsWith("MPRE") || rawId.startsWith("UC") -> rawId
-            else -> "VL$rawId"
-        }
-
-        val rootResult = runCatching { browseRoot(browseId, authenticated = true) }
-        val root = rootResult.getOrNull()
-            ?: (if (browseId != rawId) runCatching { browseRoot(rawId, authenticated = true) }.getOrNull() else null)
-            ?: run {
-                android.util.Log.w(PLAYLIST_LOG_TAG, "fetchOwnedPlaylist failed for browseId=$browseId", rootResult.exceptionOrNull())
-                return@withContext null
-            }
-
-        val header = playlistHeader(root)
-        val title = extractTitleFromHeader(header, root)
-            ?: root.obj("header")?.obj("musicEditablePlaylistDetailHeaderRenderer")
-                ?.obj("header")?.obj("musicResponsiveHeaderRenderer")?.obj("title")?.array("runs")
-                ?.joinToString("") { it.asObject()?.string("text").orEmpty() }
-            ?: root.obj("header")?.obj("musicDetailHeaderRenderer")?.obj("title")?.array("runs")
-                ?.joinToString("") { it.asObject()?.string("text").orEmpty() }
-            ?: root.obj("header")?.obj("musicResponsiveHeaderRenderer")?.obj("title")?.array("runs")
-                ?.joinToString("") { it.asObject()?.string("text").orEmpty() }
-            ?: "Playlist"
-
-        val shelves = playlistTrackContainers(root)
-        val containers = if (shelves.isNotEmpty()) shelves else listOf(root)
-
-        val items = mutableListOf<YtOwnedPlaylistItem>()
-        val seenEntries = mutableSetOf<String>()
-        fun absorb(element: JsonElement) {
-            val renderers = mutableListOf<JsonObject>()
-            collectObjects(element, "musicResponsiveListItemRenderer", renderers)
-            collectObjects(element, "playlistVideoRenderer", renderers)
-            for (renderer in renderers) {
-                val videoId = renderer.obj("playlistItemData")?.string("videoId")
-                    ?: (renderer["videoId"] as? JsonPrimitive)?.contentOrNull
-                    ?: findString(renderer, "videoId")
-                    ?: continue
-                val setVideoId = extractSetVideoId(renderer)
-                val entryKey = setVideoId ?: videoId
-                if (videoId.isBlank() || !seenEntries.add(entryKey)) continue
-                items += YtOwnedPlaylistItem(videoId, setVideoId)
-            }
-        }
-        containers.forEach(::absorb)
-
-        var token = containers.firstNotNullOfOrNull(::playlistTrackContinuationToken)
-        val seenTokens = mutableSetOf<String>()
-        var page = 0
-        fun targetFound() = stopAfterVideoId != null && items.any {
-            it.videoId == stopAfterVideoId && !it.setVideoId.isNullOrBlank()
-        }
-        var complete = true
-        while (!targetFound() && !token.isNullOrBlank() && page < MAX_CONTINUATION_PAGES) {
-            val currentToken = token ?: break
-            if (!seenTokens.add(currentToken)) break
-            val nextPage = runCatching { browseContinuation(currentToken, authenticated = true) }
-                .getOrNull()
-            if (nextPage == null) {
-                // A continuation page failed to load (e.g. a 429). items is now a
-                // truncated view of the real playlist — flag it so diffing callers
-                // skip the merge instead of treating present tracks as "removed".
-                complete = false
-                break
-            }
-            val pageContainers = playlistTrackContainers(nextPage)
-            val effectivePageContainers = if (pageContainers.isNotEmpty()) pageContainers else listOf(nextPage)
-            effectivePageContainers.forEach(::absorb)
-            token = effectivePageContainers.firstNotNullOfOrNull(::playlistTrackContinuationToken)
-            page++
-        }
-        // Hitting the page cap with a token still pending is also a truncated view
-        // (unless we stopped early because the target was already found).
-        if (!targetFound() && !token.isNullOrBlank() && page >= MAX_CONTINUATION_PAGES) {
-            complete = false
-        }
-
-        YtOwnedPlaylist(id = rawId, title = title, items = items, complete = complete)
-    }
-
-    private suspend fun editRemotePlaylist(playlistId: String, actions: List<JsonElement>): Boolean =
-        withContext(Dispatchers.IO) {
-            if (!ytAuth.connection.value.isConnected) return@withContext false
-            val cleanId = playlistId.removePrefix("VL")
-            val config = getWebConfig()
-            runCatching {
-                val root = post(
-                    url = "$MUSIC_API/browse/edit_playlist?key=${config.apiKey}&prettyPrint=false",
-                    body = buildJsonObject {
-                        put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
-                        put("playlistId", cleanId)
-                        put("actions", JsonArray(actions))
-                    },
-                    clientName = "WEB_REMIX",
-                    clientVersion = config.clientVersion,
-                    userAgent = WEB_USER_AGENT,
-                    authenticated = true,
-                )
-                val status = root.string("status").orEmpty()
-                status.isBlank() || status.contains("SUCCEEDED", ignoreCase = true) || root["actions"] != null
-            }.getOrElse { false }
-        }
-
-    private suspend fun browseRoot(browseId: String, authenticated: Boolean, params: String? = null): JsonObject {
+    private suspend fun browseRoot(browseId: String, params: String? = null): JsonObject {
         var config = getWebConfig()
         suspend fun executeBrowse(cfg: WebConfig): JsonObject {
             return post(
@@ -1771,7 +933,6 @@ class StreamApi @Inject constructor(
                 clientName = "WEB_REMIX",
                 clientVersion = cfg.clientVersion,
                 userAgent = WEB_USER_AGENT,
-                authenticated = authenticated,
             )
         }
         var root = try {
@@ -1800,7 +961,7 @@ class StreamApi @Inject constructor(
         return root
     }
 
-    private suspend fun browseContinuation(token: String, authenticated: Boolean): JsonObject {
+    private suspend fun browseContinuation(token: String): JsonObject {
         val config = getWebConfig()
         return post(
             url = "$MUSIC_API/browse?key=${config.apiKey}&prettyPrint=false",
@@ -1811,7 +972,6 @@ class StreamApi @Inject constructor(
             clientName = "WEB_REMIX",
             clientVersion = config.clientVersion,
             userAgent = WEB_USER_AGENT,
-            authenticated = authenticated,
         )
     }
 
@@ -2093,19 +1253,9 @@ class StreamApi @Inject constructor(
             episodes.distinctBy { it.videoId }.take(limit)
         }
 
-    private suspend fun podcastBrowseRoot(browseId: String): JsonObject {
-        val connected = ytAuth.connection.value.isConnected
-        return runCatching { browseRoot(browseId, connected) }.getOrElse { error ->
-            if (connected) browseRoot(browseId, false) else throw error
-        }
-    }
+    private suspend fun podcastBrowseRoot(browseId: String): JsonObject = browseRoot(browseId)
 
-    private suspend fun podcastBrowseContinuation(token: String): JsonObject {
-        val connected = ytAuth.connection.value.isConnected
-        return runCatching { browseContinuation(token, connected) }.getOrElse { error ->
-            if (connected) browseContinuation(token, false) else throw error
-        }
-    }
+    private suspend fun podcastBrowseContinuation(token: String): JsonObject = browseContinuation(token)
 
     /** Anonymous YouTube Music radio for a seed video. This intentionally
      * stays cookie-free so related-song playlists work without an account. */
@@ -2140,18 +1290,17 @@ class StreamApi @Inject constructor(
     /**
      * Fetches YouTube Music's native radio for a seed videoId (`playlistId = RDAMVM<videoId>`).
      * Returns the tracks in exact YouTube Music order, pagination continuation token, and automix playlistId.
-     * Works for both authenticated users and guests.
+     * Anonymous radio; works without an account.
      */
     suspend fun fetchRadio(
         videoId: String,
     ): YtRadioResult = withContext(Dispatchers.IO) {
         if (videoId.isBlank()) return@withContext YtRadioResult(emptyList())
         val config = getWebConfig()
-        val isAuth = ytAuth.connection.value.isConnected
         val root = post(
             url = "$MUSIC_API/next?key=${config.apiKey}&prettyPrint=false",
             body = buildJsonObject {
-                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData, authenticated = isAuth))
+                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
                 put("videoId", videoId)
                 put("playlistId", "RDAMVM$videoId")
                 put("params", "wAEB")
@@ -2160,7 +1309,6 @@ class StreamApi @Inject constructor(
             clientName = "WEB_REMIX",
             clientVersion = config.clientVersion,
             userAgent = WEB_USER_AGENT,
-            authenticated = isAuth,
             callTimeoutMs = RELATED_REQUEST_TIMEOUT_MS,
         )
         parseRadioResponse(root)
@@ -2175,17 +1323,15 @@ class StreamApi @Inject constructor(
     ): YtRadioResult = withContext(Dispatchers.IO) {
         if (continuationToken.isBlank()) return@withContext YtRadioResult(emptyList())
         val config = getWebConfig()
-        val isAuth = ytAuth.connection.value.isConnected
         val root = post(
             url = "$MUSIC_API/next?key=${config.apiKey}&prettyPrint=false",
             body = buildJsonObject {
-                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData, authenticated = isAuth))
+                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
                 put("continuation", continuationToken)
             },
             clientName = "WEB_REMIX",
             clientVersion = config.clientVersion,
             userAgent = WEB_USER_AGENT,
-            authenticated = isAuth,
             callTimeoutMs = RELATED_REQUEST_TIMEOUT_MS,
         )
         parseRadioResponse(root)
@@ -2200,11 +1346,10 @@ class StreamApi @Inject constructor(
     ): YtRadioResult = withContext(Dispatchers.IO) {
         if (playlistId.isBlank()) return@withContext YtRadioResult(emptyList())
         val config = getWebConfig()
-        val isAuth = ytAuth.connection.value.isConnected
         val root = post(
             url = "$MUSIC_API/next?key=${config.apiKey}&prettyPrint=false",
             body = buildJsonObject {
-                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData, authenticated = isAuth))
+                put("context", context("WEB_REMIX", config.clientVersion, config.visitorData))
                 put("playlistId", playlistId)
                 put("params", "wAEB")
                 put("isAudioOnly", true)
@@ -2212,7 +1357,6 @@ class StreamApi @Inject constructor(
             clientName = "WEB_REMIX",
             clientVersion = config.clientVersion,
             userAgent = WEB_USER_AGENT,
-            authenticated = isAuth,
             callTimeoutMs = RELATED_REQUEST_TIMEOUT_MS,
         )
         parseRadioResponse(root)
@@ -2725,7 +1869,7 @@ class StreamApi @Inject constructor(
             val currentToken = token ?: break
             if (!seenTokens.add(currentToken)) break
             val nextPage = runCatching {
-                browseContinuation(currentToken, authenticated = false)
+                browseContinuation(currentToken)
             }.getOrNull() ?: break
             val containers = playlistTrackContainers(nextPage)
             if (containers.isEmpty()) break
@@ -3064,15 +2208,13 @@ class StreamApi @Inject constructor(
                 }
             }
             .filter { nowMs >= (failedClientsUntil[clientFailureKey(videoId, it.key, authScope)] ?: 0L) }
-            .sortedBy { playbackClientPriority(it.name, ytAuth.connection.value.isConnected, lastSuccessfulClientName) }
+            .sortedBy { playbackClientPriority(it.name, lastSuccessfulClientName) }
         if (ordered.isEmpty()) {
             noteAttempt("direct-fast=no-clients")
             return null
         }
 
-        val signedIn = ytAuth.connection.value.isConnected
-        val deadline = SystemClock.elapsedRealtime() +
-            if (signedIn) AUTHENTICATED_CIPHER_PATH_BUDGET_MS else DIRECT_FAST_PATH_BUDGET_MS
+        val deadline = SystemClock.elapsedRealtime() + DIRECT_FAST_PATH_BUDGET_MS
         for (client in ordered) {
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0L) {
@@ -3081,25 +2223,16 @@ class StreamApi @Inject constructor(
             }
             var failed = false
             val stream = try {
-                val clientBudget = if (signedIn && client.name == "WEB_REMIX") {
-                    AUTHENTICATED_CIPHER_CLIENT_BUDGET_MS
-                } else DIRECT_FAST_CLIENT_TIMEOUT_MS
+                val clientBudget = DIRECT_FAST_CLIENT_TIMEOUT_MS
                 kotlinx.coroutines.withTimeoutOrNull(minOf(clientBudget, remaining)) {
-                    val cipherContext = if (signedIn && client.name == "WEB_REMIX") {
-                        innerTubeXExtractor.fetchCipherContext(videoId)
-                    } else null
-                    val sigTimestamp = cipherContext?.signatureTimestamp ?: if (client.needsSignatureTimestamp) {
+                    val sigTimestamp = if (client.needsSignatureTimestamp) {
                         streamExtractor.getSignatureTimestamp(videoId)
                     } else null
-                    if (cipherContext != null) {
-                        noteAttempt("client=${client.name} cipherContext=paired")
-                    }
                     resolveDirectClientStream(
                         videoId = videoId,
                         client = client,
                         visitorData = visitorData,
                         signatureTimestamp = sigTimestamp,
-                        cipherContext = cipherContext,
                         playerPoToken = if (client.needsPoToken) poToken?.playerToken else null,
                         gvsPoToken = if (client.needsGvsPoToken) poToken?.sessionToken else null,
                         authScope = authScope,
@@ -3137,7 +2270,7 @@ class StreamApi @Inject constructor(
         val now = System.currentTimeMillis()
 
         // Use whichever validated source finishes first. In particular, a usable
-        // NewPipe URL must not wait for every authenticated client to miss.
+        // NewPipe URL must not wait for every slow client to miss.
         val resolved = try {
             racePlaybackCandidates(
                 first = { resolveDirectUrlFastPath(videoId, authScope, preferredCodec) },
@@ -3307,7 +2440,6 @@ class StreamApi @Inject constructor(
         client: PlayerClient,
         visitorData: String?,
         signatureTimestamp: Int?,
-        cipherContext: PlaybackCipherContext?,
         playerPoToken: String?,
         gvsPoToken: String?,
         authScope: String,
@@ -3331,20 +2463,7 @@ class StreamApi @Inject constructor(
                     put("androidSdkVersion", client.androidSdkVersion)
                 }
             })
-            // Age-restricted tracks return LOGIN_REQUIRED/UNPLAYABLE to a
-            // signed-in WEB_REMIX session unless safety mode is explicitly
-            // unlocked. Send that opt-out with the brand-channel delegate.
-            if (client.name == "WEB_REMIX" && ytAuth.connection.value.isConnected) {
-                put("user", buildJsonObject {
-                    put("lockedSafetyMode", false)
-                    val delegate = ytAuth.connection.value.onBehalfOfUser
-                    if (!delegate.isNullOrBlank()) {
-                        put("onBehalfOfUser", delegate)
-                    }
-                })
-            }
         }
-        cipherContext?.requireMatches(videoId, ytAuth.connection.value)
         val body = playbackPlayerBody(videoId, playerContext, signatureTimestamp, playerPoToken)
         val playerApi = if (client.name == "WEB_REMIX") MUSIC_API else YOUTUBE_API
         val root = post(
@@ -3353,7 +2472,6 @@ class StreamApi @Inject constructor(
             clientName = client.name,
             clientVersion = client.version,
             userAgent = client.userAgent,
-            authenticated = client.name == "WEB_REMIX" && ytAuth.connection.value.isConnected,
             origin = client.origin,
             referer = client.referer,
             visitorData = visitorData,
@@ -3364,7 +2482,6 @@ class StreamApi @Inject constructor(
             callTimeoutMs = PLAYER_REQUEST_CALL_TIMEOUT_MS,
         )
         noteAttempt("client=${client.name} response ${youtubePlayerResponseSummary(root)} " +
-            "signedIn=${client.name == "WEB_REMIX" && ytAuth.connection.value.isConnected} " +
             "visitorPresent=${!visitorData.isNullOrBlank()} " +
             "playerTokenPresent=${!playerPoToken.isNullOrBlank()} " +
             "signatureTimestampPresent=${signatureTimestamp != null}")
@@ -3396,10 +2513,6 @@ class StreamApi @Inject constructor(
             put("Origin", "https://music.youtube.com")
             put("Referer", "https://music.youtube.com/")
             if (!visitorData.isNullOrBlank()) put("X-Goog-Visitor-Id", visitorData)
-            if (client.name == "WEB_REMIX" && ytAuth.connection.value.isConnected) {
-                ytAuth.cookieHeaderValue()?.let { put("Cookie", it) }
-                ytAuth.authorizationHeaderValue()?.let { put("Authorization", it) }
-            }
         }
         val responseExpiry = streaming?.string("expiresInSeconds")
             ?.toLongOrNull()
@@ -3413,29 +2526,17 @@ class StreamApi @Inject constructor(
             if (format.string("mimeType")?.startsWith("audio/") != true) return@mapNotNull null
             format.string("signatureCipher") ?: format.string("cipher")
         }.distinct().take(8) else emptyList()
-        val directAudioUrls = if (cipherContext != null) formats.mapNotNull { (element, _) ->
-            val format = element as? JsonObject ?: return@mapNotNull null
-            format.string("url")?.takeIf { format.string("mimeType")?.startsWith("audio/") == true }
-        }.distinct().take(8) else emptyList()
-        // A decoder from a separately fetched player can return a plausible but
-        // invalid signature. Use the exact script paired with this request first.
-        val deciphered = if (cipherContext != null) {
-            innerTubeXExtractor.decipherAudioUrls(videoId, audioCiphers, cipherContext, directAudioUrls).toMutableMap()
-        } else {
-            audioCiphers.mapNotNull { cipher ->
-                streamExtractor.decipherStreamUrl(videoId, cipher)?.let { cipher to it }
-            }.toMap().toMutableMap().also { decoded ->
-                val unresolved = audioCiphers.filterNot(decoded::containsKey)
-                if (client.name == "WEB_REMIX" && unresolved.isNotEmpty()) {
-                    decoded.putAll(innerTubeXExtractor.decipherAudioUrls(videoId, unresolved))
-                }
+        val deciphered = audioCiphers.mapNotNull { cipher ->
+            streamExtractor.decipherStreamUrl(videoId, cipher)?.let { cipher to it }
+        }.toMap().toMutableMap().also { decoded ->
+            val unresolved = audioCiphers.filterNot(decoded::containsKey)
+            if (client.name == "WEB_REMIX" && unresolved.isNotEmpty()) {
+                decoded.putAll(innerTubeXExtractor.decipherAudioUrls(videoId, unresolved))
             }
         }
         val candidates = formats.mapNotNull { (element, isAdaptive) ->
                 val format = element as? JsonObject ?: return@mapNotNull null
-                val url = format.string("url")?.let { direct ->
-                    if (cipherContext != null) deciphered[direct] else direct
-                } ?: if (allowCipherFormats) {
+                val url = format.string("url") ?: if (allowCipherFormats) {
                         (format.string("signatureCipher") ?: format.string("cipher"))
                             ?.let(deciphered::get)
                     } else {
@@ -3593,21 +2694,7 @@ class StreamApi @Inject constructor(
 
     private fun resolutionKey(videoId: String, authScope: String): String = "$videoId|$authScope"
 
-    private fun playbackAuthScope(): String {
-        val connection = ytAuth.connection.value
-        if (!connection.isConnected) return ANONYMOUS_AUTH_SCOPE
-        val cookieDigest = ytAuth.cookieHeaderValue()
-            ?.let { cookie ->
-                MessageDigest.getInstance("SHA-256")
-                    .digest(cookie.toByteArray())
-                    .take(8)
-                    .joinToString("") { byte ->
-                        (byte.toInt() and 0xff).toString(16).padStart(2, '0')
-                    }
-            }
-            ?: "none"
-        return "account:${connection.connectedAtMillis}:$cookieDigest"
-    }
+    private fun playbackAuthScope(): String = ANONYMOUS_AUTH_SCOPE
 
     private fun extractCodec(mimeType: String): String? = CODEC_PATTERN
         .find(mimeType)
@@ -3991,16 +3078,14 @@ class StreamApi @Inject constructor(
         clientName: String,
         clientVersion: String,
         userAgent: String,
-        authenticated: Boolean = false,
         origin: String = YOUTUBE_MUSIC_ORIGIN,
         referer: String = "$YOUTUBE_MUSIC_ORIGIN/",
         visitorData: String? = null,
         maxAttempts: Int = 2,
         callTimeoutMs: Long? = null,
-        authenticatedAccount: YtConnection? = null,
     ): JsonObject {
         fun buildRequest(): Request {
-            val sanitizedBody = if (!authenticated && body["context"]?.jsonObject?.contains("user") == true) {
+            val sanitizedBody = if (body["context"]?.jsonObject?.contains("user") == true) {
                 val origContext = body["context"]?.jsonObject
                 if (origContext != null) {
                     val cleanContext = JsonObject(origContext.filterKeys { it != "user" })
@@ -4027,28 +3112,10 @@ class StreamApi @Inject constructor(
                 builder.header("X-Goog-Visitor-Id", visitorData)
             }
 
+            // Requests are always anonymous: only YouTube's own consent
+            // cookies ride along, never account cookies or SAPISIDHASH.
             val consentCookies = "CONSENT=YES+cb.20210328-17-p0.en+FX+100; SOCS=CAISEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"
-            if (authenticated) {
-                val account = authenticatedAccount ?: ytAuth.connection.value
-                if (authenticatedAccount != null && ytAuth.connection.value != account) {
-                    throw kotlinx.coroutines.CancellationException("YouTube account changed")
-                }
-                val userCookies = ytAuth.cookieHeaderValue(account)
-                val fullCookies = if (userCookies.isNullOrBlank()) consentCookies else "$consentCookies; $userCookies"
-                builder.header("Cookie", fullCookies)
-                ytAuth.authorizationHeaderValue(account = account)?.let { builder.header("Authorization", it) }
-                builder.header("X-Origin", YOUTUBE_MUSIC_ORIGIN)
-                builder.header("Origin", YOUTUBE_MUSIC_ORIGIN)
-                val pageId = account.pageId.takeIf { it.isNotBlank() }
-                if (pageId != null) {
-                    builder.header("X-Goog-PageId", pageId)
-                    builder.header("X-Goog-AuthUser", (account.authUserIndex ?: 0).toString())
-                } else {
-                    builder.header("X-Goog-AuthUser", (account.authUserIndex ?: 0).toString())
-                }
-            } else {
-                builder.header("Cookie", consentCookies)
-            }
+            builder.header("Cookie", consentCookies)
 
             return builder
                 .post(sanitizedBody.toString().toRequestBody(JSON_MEDIA_TYPE))
@@ -4071,12 +3138,6 @@ class StreamApi @Inject constructor(
                             if (!freshVisitor.isNullOrBlank()) {
                                 webConfig = WebConfig(FALLBACK_WEB_KEY, FALLBACK_WEB_VERSION, freshVisitor)
                             }
-                        }
-                    }
-                    if (authenticated && (status == 401 || status == 403)) {
-                        if (attempt < maxAttempts && ytAuth.refreshCookiesFromCookieManager()) {
-                            android.util.Log.i(PLAYLIST_LOG_TAG, "Auto-refreshed YouTube cookies from CookieManager after HTTP $status; retrying request")
-                            continue
                         }
                     }
                     throw InnerTubeHttpException(status)
@@ -4179,7 +3240,6 @@ class StreamApi @Inject constructor(
         version: String,
         visitorData: String?,
         osVersion: String? = null,
-        authenticated: Boolean = false,
     ): JsonObject {
         val (hl, gl) = getEffectiveHlGl()
         return buildJsonObject {
@@ -4191,17 +3251,7 @@ class StreamApi @Inject constructor(
                 if (!visitorData.isNullOrBlank()) put("visitorData", visitorData)
                 if (!osVersion.isNullOrBlank()) put("osVersion", osVersion)
             })
-            // Brand-channel delegation: same session cookies, but YouTube
-            // renders the selected channel's library/history/likes instead of
-            // the default (first) channel's. Only attach when authenticated!
-            if (authenticated) {
-                ytAuth.connection.value.onBehalfOfUser?.takeIf { it.isNotBlank() }?.let { delegate ->
-                    put("user", buildJsonObject {
-                        put("lockedSafetyMode", false)
-                        put("onBehalfOfUser", delegate)
-                    })
-                }
-            }
+            // No account "user" object is ever attached: requests stay anonymous.
         }
     }
 
@@ -5195,14 +4245,11 @@ class StreamApi @Inject constructor(
         const val MUSIC_API = "https://music.youtube.com/youtubei/v1"
         const val YOUTUBE_API = "https://www.youtube.com/youtubei/v1"
         private val VIDEO_ID_PATTERN = Regex("[A-Za-z0-9_-]{11}")
-        const val LIBRARY_PLAYLISTS_BROWSE_ID = "FEmusic_liked_playlists"
-        const val YT_HISTORY_BROWSE_ID = "FEmusic_history"
         const val YT_LIKED_BROWSE_ID = "VLLM"
         const val YT_HOME_BROWSE_ID = "FEmusic_home"
         const val YT_NEW_RELEASES_BROWSE_ID = "FEmusic_new_releases"
         const val YT_CHARTS_BROWSE_ID = "FEmusic_charts"
         const val MAX_CONTINUATION_PAGES = 600
-        const val WRITE_ACTIONS_PER_REQUEST = 50
 
         const val HEDGED_CLIENT_STAGGER_DELAY_MS = 300L
         /** Per-client bound for the direct-URL fast path (single POST, no
@@ -5223,8 +4270,6 @@ class StreamApi @Inject constructor(
         /** Whole fast path must settle inside this budget before heavier stages run. */
         const val DIRECT_FAST_PATH_BUDGET_MS = 6_000L
         // A signed-in web response may require a cold local JS solver; anonymous clients keep their short budget.
-        const val AUTHENTICATED_CIPHER_PATH_BUDGET_MS = 24_000L
-        const val AUTHENTICATED_CIPHER_CLIENT_BUDGET_MS = 20_000L
         /** Whole-call cap for one player-API POST (connect + read + body). */
         const val PLAYER_REQUEST_CALL_TIMEOUT_MS = 8_000L
         /** Max wait on the direct-client/NewPipe race before the last-resort stage. */
@@ -5254,10 +4299,8 @@ class StreamApi @Inject constructor(
          *  search burns both socket timeouts per attempt and stalls playback
          *  resolution with no error. Normal searches answer in ~1s. */
         const val SEARCH_REQUEST_TIMEOUT_MS = 10_000L
-        const val ACCOUNT_SWITCHER_TIMEOUT_MS = 15_000L
         /** Per-probe socket timeout for the ranged stream validity check. */
         const val STREAM_PROBE_TIMEOUT_MS = 6_000L
-        const val HISTORY_PING_TIMEOUT_MS = 15_000L
         const val URL_EXPIRY_MARGIN_MS = 2 * 60 * 1000L
         const val REQUEST_RETRY_BASE_DELAY_MS = 250L
         const val REQUEST_RETRY_JITTER_MS = 180L

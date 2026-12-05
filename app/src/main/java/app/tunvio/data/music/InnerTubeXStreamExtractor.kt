@@ -21,7 +21,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,9 +30,7 @@ import javax.inject.Singleton
  * calls its public API reflectively while keeping the rest of the player typed.
  */
 @Singleton
-class InnerTubeXStreamExtractor @Inject constructor(
-    private val ytAuth: YtMusicAuthManager,
-) {
+class InnerTubeXStreamExtractor @Inject constructor() {
     private val failedProfilesUntil = ConcurrentHashMap<String, Long>()
     private val runtime: RuntimeStack? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         runCatching { createRuntime() }
@@ -48,10 +45,9 @@ class InnerTubeXStreamExtractor @Inject constructor(
     ): YouTubeAudioStream? = withContext(Dispatchers.IO) {
         val stack = runtime ?: return@withContext null
         try {
-            val connection = ytAuth.connection.value
             setProperty(stack.innerTube, "VisitorData", visitorData)
-            setProperty(stack.innerTube, "Cookie", ytAuth.cookieHeaderValue())
-            setProperty(stack.innerTube, "UseLoginForBrowse", connection.isConnected)
+            setProperty(stack.innerTube, "Cookie", null)
+            setProperty(stack.innerTube, "UseLoginForBrowse", false)
 
             val hints = newInstance("com.metrolist.innertubex.extraction.ContentHints")
             val withCapabilities = hints.javaClass.methods.firstOrNull {
@@ -99,19 +95,18 @@ class InnerTubeXStreamExtractor @Inject constructor(
     /** Keep the request timestamp and the decoding script from the same watch-page config. */
     internal suspend fun fetchCipherContext(videoId: String): PlaybackCipherContext? = withContext(Dispatchers.IO) {
         val stack = runtime ?: return@withContext null
-        val account = ytAuth.connection.value
         try {
-            setProperty(stack.innerTube, "Cookie", ytAuth.cookieHeaderValue(account))
-            setProperty(stack.innerTube, "UseLoginForBrowse", account.isConnected)
+            setProperty(stack.innerTube, "Cookie", null)
+            setProperty(stack.innerTube, "UseLoginForBrowse", false)
             val fetchConfig = stack.parser.javaClass.methods.first {
                 it.name == "fetchConfig" && it.parameterCount == 3
             }
-            val config = invokeSuspend(stack.parser, fetchConfig, arrayOf(videoId, account.isConnected))
+            val config = invokeSuspend(stack.parser, fetchConfig, arrayOf(videoId, false))
                 ?: return@withContext null
             val playerUrl = readString(config, "getPlayerUrl") ?: return@withContext null
             val timestamp = readInt(config, "getSignatureTimestamp") ?: return@withContext null
-            PlaybackCipherContext(videoId, playerUrl, timestamp, account).also {
-                it.requireMatches(videoId, ytAuth.connection.value)
+            PlaybackCipherContext(videoId, playerUrl, timestamp).also {
+                it.requireMatches(videoId)
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
@@ -135,7 +130,7 @@ class InnerTubeXStreamExtractor @Inject constructor(
             Log.i(TAG, "stage=local-cipher runtime-ready")
             try {
                 val bound = context ?: fetchCipherContext(videoId) ?: return@withContext emptyMap()
-                bound.requireMatches(videoId, ytAuth.connection.value)
+                bound.requireMatches(videoId)
                 val playerUrl = bound.playerUrl
                 Log.i(TAG, "stage=local-cipher config-ready paired=${context != null}")
                 @Suppress("UNCHECKED_CAST")
@@ -154,7 +149,7 @@ class InnerTubeXStreamExtractor @Inject constructor(
                 Log.i(TAG, "stage=local-cipher batch-start count=${formats.size}")
                 val decoded = invokeSuspend(stack.cipher, process, arrayOf(playerUrl, formats)) as? List<*>
                     ?: return@withContext emptyMap()
-                bound.requireMatches(videoId, ytAuth.connection.value)
+                bound.requireMatches(videoId)
                 val result = mutableMapOf<String, String>()
                 for ((input, format) in inputs.zip(decoded)) {
                     val url = format?.let { readString(it, "getUrl") } ?: continue

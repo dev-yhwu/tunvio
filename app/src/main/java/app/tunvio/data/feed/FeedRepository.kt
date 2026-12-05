@@ -26,7 +26,6 @@ import app.tunvio.data.local.SettingsPreferences
 import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.repository.HomeRepository
 import app.tunvio.data.repository.RelatedGraphRepository
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -124,7 +123,6 @@ class FeedRepository @Inject constructor(
     private val relatedGraph: RelatedGraphRepository,
     private val homeRepository: HomeRepository,
     private val tasteProfileProvider: TasteProfileProvider,
-    private val ytAuth: YtMusicAuthManager,
     private val playlistRepository: PlaylistRepository,
     private val podcastRepository: PodcastRepository,
     private val settingsPreferences: SettingsPreferences,
@@ -139,14 +137,11 @@ class FeedRepository @Inject constructor(
         username: String?,
         onUpdate: (FeedData) -> Unit = {},
     ): FeedData = coroutineScope {
-        val connectionPre = ytAuth.awaitLoadedConnection()
         val podcastsEnabled = settingsPreferences.settings.first().podcastsEnabled
-        val cacheKey = "${username.orEmpty()}|$connectionPre|podcasts=$podcastsEnabled"
+        val cacheKey = "${username.orEmpty()}|podcasts=$podcastsEnabled"
         val previous = cachedFeed?.takeIf { cachedKey == cacheKey }
         previous?.let(onUpdate)
         val random = kotlin.random.Random(System.nanoTime())
-        val connection = connectionPre
-        val isYtConnected = connection.isConnected
 
         val newReleasesDef = async(Dispatchers.IO) { runCatching { innerTube.fetchNewReleases() }.getOrDefault(emptyList()) }
         val chartsDef = async(Dispatchers.IO) { runCatching { innerTube.fetchCharts() }.getOrDefault(emptyList()) }
@@ -188,12 +183,6 @@ class FeedRepository @Inject constructor(
                     )
                 }
             }.getOrNull()
-        }
-
-        val ytTasteDef = async(Dispatchers.IO) {
-            if (isYtConnected) {
-                runCatching { innerTube.fetchTasteSignals(recentLimit = 40, likedLimit = 40, feedLimit = 60) }.getOrNull()
-            } else null
         }
 
         val recentTracksDef = async(Dispatchers.IO) {
@@ -251,7 +240,6 @@ class FeedRepository @Inject constructor(
         val recentTracks = recentTracksDef.await()
         val friends = friendsDef.await()
         val tasteProfile = tasteProfileDef.await()
-        val ytTaste = ytTasteDef.await()
         val likedSongsId = likedSongsIdDef.await()
 
         val localLibrary = localLibraryDef.await()
@@ -263,16 +251,11 @@ class FeedRepository @Inject constructor(
         // Guest/disconnected: local-first â€” liked + saved Room tracks plus
         // accountless public trending (homeSongs/charts). Account-only
         // shelves (ytLikedSongs) stay empty so the UI suppresses them.
-        val ytLikedSongs = ytTaste?.likedTracks.orEmpty().ifEmpty { previous?.ytLikedSongs.orEmpty() }
-            .takeIf { isYtConnected } .orEmpty()
-        val ytRecentSongs = ytTaste?.recentTracks.orEmpty().ifEmpty { previous?.ytRecentSongs.orEmpty() }
-            .takeIf { isYtConnected } .orEmpty()
-        val ytQuickPicks = if (isYtConnected) {
-            ytTaste?.feedTracks.orEmpty().ifEmpty { homeSongs }.ifEmpty { previous?.quickPicks.orEmpty() }
-        } else {
-            // Guest: local liked + public trending, never account-only.
-            (localQuickPicks + homeSongs).ifEmpty { previous?.quickPicks.orEmpty() }
-        }
+        // Anonymous only: account-only shelves stay empty so the UI
+        // suppresses them; quick picks are local liked + public trending.
+        val ytLikedSongs = emptyList<YouTubeMusicTrack>()
+        val ytRecentSongs = emptyList<YouTubeMusicTrack>()
+        val ytQuickPicks = (localQuickPicks + homeSongs).ifEmpty { previous?.quickPicks.orEmpty() }
 
         val affinity = tasteProfile?.artistAffinity.orEmpty()
         val previousPickIds = previous?.quickPicks.orEmpty().mapTo(mutableSetOf()) { it.videoId }
@@ -357,10 +340,10 @@ class FeedRepository @Inject constructor(
             .map { it.first }
 
         fun shelf(quickPicks: List<YouTubeMusicTrack>): FeedData = (previous ?: FeedData()).copy(
-            isYtConnected = isYtConnected,
-            ytAccountName = connection.accountName.takeIf { isYtConnected },
+            isYtConnected = false,
+            ytAccountName = null,
             userName = username,
-            hasYtRecommendations = ytTaste?.feedTracks?.isNotEmpty() == true,
+            hasYtRecommendations = false,
             hasPersonalContent = tasteProfile?.hasPersonalSignals == true || ytLikedSongs.isNotEmpty() || ytRecentSongs.isNotEmpty(),
             nativeShelves = nativeShelves.ifEmpty { previous?.nativeShelves.orEmpty() },
             homeChips = homeChips.ifEmpty { previous?.homeChips.orEmpty() },
@@ -431,7 +414,7 @@ class FeedRepository @Inject constructor(
         }
 
         val artistSignalTracks = ytRecentSongs + ytLikedSongs + ytQuickPicks + homeSongs + charts
-        val ytArtistNames = (ytRecentSongs + ytLikedSongs + if (isYtConnected) ytQuickPicks else emptyList())
+        val ytArtistNames = (ytRecentSongs + ytLikedSongs + ytQuickPicks)
             .flatMap { ArtistHelper.splitArtists(it.artist) }
             .filter { it.isNotBlank() && !it.equals("Unknown artist", ignoreCase = true) }
             .groupBy { it.trim().lowercase() }
@@ -789,16 +772,6 @@ class FeedRepository @Inject constructor(
                     ),
                 )
             }
-            if (isYtConnected) {
-                add(FeedQuickTile(
-                    title = "Liked on YT",
-                    subtitle = "Your collection",
-                    artworkUrl = ytLikedSongs.firstOrNull()?.artworkUrl,
-                    playlistId = "yt_liked",
-                    collection = "yt_liked",
-                    isLiked = true,
-                ))
-            }
             // 2. Discover
             val savedDiscover = homePlaylists.firstOrNull { it.title.equals("Discover", ignoreCase = true) }
             add(savedDiscover?.let {
@@ -841,10 +814,10 @@ class FeedRepository @Inject constructor(
         val podcastShelf = podcastShelfDef.await()
 
         val result = FeedData(
-            isYtConnected = isYtConnected,
-            ytAccountName = connection.accountName.takeIf { isYtConnected },
+            isYtConnected = false,
+            ytAccountName = null,
             userName = username?.takeIf { it.isNotBlank() },
-            hasYtRecommendations = ytTaste?.feedTracks?.isNotEmpty() == true,
+            hasYtRecommendations = false,
             hasYtMixes = false,
             hasPersonalContent = hasPersonalContent,
             tasteTags = tasteTags,

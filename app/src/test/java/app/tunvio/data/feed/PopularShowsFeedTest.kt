@@ -13,8 +13,6 @@ import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.podcast.PodcastRepository
 import app.tunvio.data.repository.HomeRepository
 import app.tunvio.data.repository.RelatedGraphRepository
-import app.tunvio.data.ytmusic.YtConnection
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +31,6 @@ class PopularShowsFeedTest {
     private val relatedGraph: RelatedGraphRepository = mockk(relaxed = true)
     private val homeRepository: HomeRepository = mockk(relaxed = true)
     private val tasteProfileProvider: TasteProfileProvider = mockk(relaxed = true)
-    private val ytAuth: YtMusicAuthManager = mockk(relaxed = true)
     private val playlistRepository: PlaylistRepository = mockk(relaxed = true)
     private val podcastRepository: PodcastRepository = mockk(relaxed = true)
     private val settingsPreferences: SettingsPreferences = mockk(relaxed = true)
@@ -44,7 +41,6 @@ class PopularShowsFeedTest {
             relatedGraph,
             homeRepository,
             tasteProfileProvider,
-            ytAuth,
             playlistRepository,
             podcastRepository,
             settingsPreferences,
@@ -64,8 +60,6 @@ class PopularShowsFeedTest {
 
     @Before
     fun setUp() {
-        coEvery { ytAuth.awaitLoadedConnection() } returns YtConnection()
-        coEvery { ytAuth.connection } returns MutableStateFlow(YtConnection())
         coEvery { settingsPreferences.settings } returns MutableStateFlow(MiscSettings(podcastsEnabled = true))
         coEvery { homeRepository.fetchRecentTracks(any(), any(), any(), any()) } returns Result.success(
             app.tunvio.data.repository.RecentTracksPage(

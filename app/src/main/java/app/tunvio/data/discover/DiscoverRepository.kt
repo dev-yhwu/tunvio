@@ -6,7 +6,6 @@ import app.tunvio.data.generate.GeneratedTrack
 import app.tunvio.data.generate.TasteProfileProvider
 import app.tunvio.data.music.StreamApi
 import app.tunvio.data.music.YouTubeMusicTrack
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -47,7 +46,6 @@ class DiscoverRepository @Inject constructor(
     private val generateRepository: GenerateRepository,
     private val tasteProfileProvider: TasteProfileProvider,
     private val innerTube: StreamApi,
-    private val ytAuth: YtMusicAuthManager,
 ) {
     private fun YouTubeMusicTrack.toGeneratedTrack() = GeneratedTrack(
         name = title,
@@ -165,23 +163,6 @@ class DiscoverRepository @Inject constructor(
                 } catch (e: Exception) {
                     Log.d(TAG, "refillQueue tag miss", e)
                     SourceBatch(emptyList(), 38, "tag:$tag")
-                }
-            }
-        }
-
-        val isYtConnected = ytAuth.connection.value.isConnected
-        if (isYtConnected) {
-            jobs += async(Dispatchers.IO) {
-                try {
-                    val tracks = innerTube.fetchHomeSongs().ifEmpty { innerTube.fetchCharts() }
-                    SourceBatch(
-                        tracks = tracks.map { it.toGeneratedTrack() },
-                        weight = 94,
-                        source = "yt-new",
-                    )
-                } catch (e: Exception) {
-                    Log.d(TAG, "refillQueue yt-new tracks fetch failed", e)
-                    SourceBatch(emptyList(), 94, "yt-new")
                 }
             }
         }

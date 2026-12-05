@@ -23,7 +23,6 @@ import app.tunvio.playback.MusicPlayer
 import app.tunvio.playback.PlayableTrack
 import app.tunvio.data.music.toPlayableTrack
 import app.tunvio.data.repository.RelatedGraphRepository
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +73,6 @@ class FeedViewModel @Inject constructor(
     private val musicPlayer: MusicPlayer,
     private val innerTube: StreamApi,
     private val relatedGraph: RelatedGraphRepository,
-    private val ytAuth: YtMusicAuthManager,
     private val homeRepository: app.tunvio.data.repository.HomeRepository,
     private val discoverRepository: app.tunvio.data.discover.DiscoverRepository,
     private val genresRepository: app.tunvio.data.generate.GenresRepository,
@@ -150,17 +148,14 @@ class FeedViewModel @Inject constructor(
                 .collect { loadFeed() }
         }
         viewModelScope.launch {
-            ytAuth.awaitLoadedConnection()
-            combine(ytAuth.connection, sessionPreferences.session) { connection, session ->
-                connection to session.username
-            }.distinctUntilChanged().collect { (connection, _) ->
+            sessionPreferences.session.map { it.username }.distinctUntilChanged().collect {
                 feedJob?.cancel()
                 val cached = repository.getCachedFeed()
                 _uiState.value = FeedUiState(
                     isLoading = cached == null,
                     feedData = cached ?: FeedData(
-                        isYtConnected = connection.isConnected,
-                        ytAccountName = connection.accountName.takeIf { connection.isConnected },
+                        isYtConnected = false,
+                        ytAccountName = null,
                     ),
                 )
                 loadFeed()
@@ -251,13 +246,10 @@ class FeedViewModel @Inject constructor(
                 )
             }
             try {
-                val connection = ytAuth.awaitLoadedConnection()
                 val username = sessionPreferences.session.value.username.takeIf(String::isNotBlank)
                 val data = repository.loadFeed(username) { update ->
                     ensureActive()
-                    if (ytAuth.connection.value == connection &&
-                        sessionPreferences.session.value.username.takeIf(String::isNotBlank) == username
-                    ) {
+                    if (sessionPreferences.session.value.username.takeIf(String::isNotBlank) == username) {
                         _uiState.update {
                             it.copy(
                                 feedData = update,
@@ -268,9 +260,7 @@ class FeedViewModel @Inject constructor(
                     }
                 }
                 ensureActive()
-                if (ytAuth.connection.value != connection ||
-                    sessionPreferences.session.value.username.takeIf(String::isNotBlank) != username
-                ) return@launch
+                if (sessionPreferences.session.value.username.takeIf(String::isNotBlank) != username) return@launch
                 val stats = homeRepository.fetchStats().getOrNull()
                 _uiState.update {
                     it.copy(

@@ -85,12 +85,11 @@ class FeedPlaylistDetailViewModel @Inject constructor(
             if (recent) showTracks(feedRepository.getCachedFeed()?.ytRecentSongs.orEmpty())
             try {
                 val result = if (recent) {
-                    val taste = innerTube.fetchTasteSignals(recentLimit = 50, likedLimit = 0, feedLimit = 0)
-                    taste.recentTracks.takeIf { it.isNotEmpty() }?.let { tracks ->
-                        val distinct = tracks.distinctPlaylistSongs()
-                        YouTubePlaylistResult(id = playlistId, title = title, author = author,
-                            artworkUrl = distinct.firstOrNull()?.artworkUrl, trackCount = distinct.size, tracks = distinct)
-                    }
+                    // "Recently played" was account taste data; with no
+                    // account connection it resolves from the cached feed
+                    // snapshot above and otherwise lands in the same
+                    // empty/error state guests always saw.
+                    null
                 } else {
                     innerTube.fetchPlaylist(if (liked) "LM" else playlistId, progressive = true, onPageLoaded = ::showTracks)
                 }

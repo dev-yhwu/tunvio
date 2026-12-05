@@ -7,7 +7,6 @@ import app.tunvio.data.discover.DiscoverRepository
 import app.tunvio.data.generate.GeneratedTrack
 import app.tunvio.data.naming.PlaylistNamer
 import app.tunvio.data.playlist.PlaylistRepository
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,18 +39,12 @@ class DiscoverViewModel @Inject constructor(
     private val repository: DiscoverRepository,
     private val playlistRepository: PlaylistRepository,
     private val artworkRepository: ArtworkRepository,
-    private val ytMusicAuth: YtMusicAuthManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DiscoverUiState())
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            ytMusicAuth.connection.collect { conn ->
-                _uiState.update { it.copy(isYtConnected = conn.isConnected) }
-            }
-        }
         viewModelScope.launch {
             repository.feed.collect { feed ->
                 if (feed.isNotEmpty() || _uiState.value.tracks.isNotEmpty()) {

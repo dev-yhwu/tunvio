@@ -183,7 +183,6 @@ fun FeedScreen(
     onOpenNewReleases: () -> Unit = {},
     onOpenPodcasts: () -> Unit = {},
     onOpenPodcastShow: (String) -> Unit = {},
-    onOpenYouTubeLogin: () -> Unit = {},
     feedTapEvents: SharedFlow<Unit>? = null,
     viewModel: FeedViewModel = hiltViewModel(),
     artistAlbumNavigator: ArtistAlbumNavigator = hiltViewModel<ArtistAlbumNavBridgeFeed>().navigator,
@@ -632,7 +631,6 @@ fun FeedScreen(
                         } else if (state.chipShelves.isEmpty()) {
                             item(key = "chip_empty_state") {
                                 PodcastGuestEmptyState(
-                                    onLoginClick = onOpenYouTubeLogin,
                                 )
                             }
                         } else {
@@ -1880,7 +1878,6 @@ private fun PodcastEpisodeItemCard(
  */
 @Composable
 private fun PodcastGuestEmptyState(
-    onLoginClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -1910,12 +1907,6 @@ private fun PodcastGuestEmptyState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Button(
-                onClick = onLoginClick,
-                shape = RoundedCornerShape(20.dp),
-            ) {
-                Text("Log in to YouTube Music")
-            }
         }
     }
 }

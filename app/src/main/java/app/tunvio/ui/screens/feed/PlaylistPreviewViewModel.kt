@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunvio.data.music.StreamApi
 import app.tunvio.data.music.PlaylistPreviewLoader
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -20,25 +19,10 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class PlaylistPreviewViewModel @Inject constructor(
     private val api: StreamApi,
-    auth: YtMusicAuthManager,
 ) : ViewModel() {
     private var previewScope = newScope()
     private val current = MutableStateFlow(newLoader())
     val loader = current.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            var account = auth.connection.value
-            auth.connection.collect { connection ->
-                if (connection != account) {
-                    account = connection
-                    previewScope.cancel()
-                    previewScope = newScope()
-                    current.value = newLoader()
-                }
-            }
-        }
-    }
 
     private fun newScope() = CoroutineScope(
         viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job])

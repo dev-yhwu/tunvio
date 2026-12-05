@@ -4,9 +4,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Give the cookie-capable client a turn before anonymous clients spend the deadline. */
-internal fun playbackClientPriority(name: String, connected: Boolean, lastSuccessful: String?): Int = when {
-    connected && name == "WEB_REMIX" -> 0
+/** Anonymous order only: the client that last succeeded goes first; the rest follow. */
+internal fun playbackClientPriority(name: String, lastSuccessful: String?): Int = when {
     name == lastSuccessful -> 1
     else -> 2
 }

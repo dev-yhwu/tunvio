@@ -207,14 +207,11 @@ data class MiscSettings(
     val canvasFullBleed: Boolean = true,
     /** When true, canvas video loops may be fetched over cellular data. */
     val canvasOverCellular: Boolean = true,
-    /** When true, a liked song is also marked as liked on YouTube Music. */
-    val likedSongsYouTubeSync: Boolean = true,
     /** When true, a liked song is added to this app's own Liked Songs playlist. */
     val likedSongsLocalSync: Boolean = true,
     /** When false, podcast shelves, screens and episode search stay hidden.
      *  Existing progress is preserved so re-enabling resumes where you left off. */
     val podcastsEnabled: Boolean = true,
-    val suppressYouTubeLoginPrompt: Boolean = false,
     val hasDismissedJoinSupportPrompt: Boolean = false,
 )
 
@@ -440,10 +437,8 @@ class SettingsPreferences @Inject constructor(
                 canvasEnabled = p.readSafely(Keys.CANVAS_ENABLED) ?: true,
                 canvasFullBleed = p.readSafely(Keys.CANVAS_FULL_BLEED) ?: true,
                 canvasOverCellular = p.readSafely(Keys.CANVAS_OVER_CELLULAR) ?: true,
-                likedSongsYouTubeSync = p.readSafely(Keys.LIKED_SONGS_YOUTUBE_SYNC) ?: true,
                 likedSongsLocalSync = p.readSafely(Keys.LIKED_SONGS_LOCAL_SYNC) ?: true,
                 podcastsEnabled = p.readSafely(Keys.PODCASTS_ENABLED) ?: true,
-                suppressYouTubeLoginPrompt = p.readSafely(Keys.SUPPRESS_YOUTUBE_LOGIN_PROMPT) ?: false,
                 hasDismissedJoinSupportPrompt = p.readSafely(Keys.HAS_DISMISSED_JOIN_SUPPORT_PROMPT) ?: false,
             )
         }
@@ -608,10 +603,6 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setPodcastsEnabled(enabled: Boolean) {
         dataStore.edit { it[Keys.PODCASTS_ENABLED] = enabled }
-    }
-
-    suspend fun setSuppressYouTubeLoginPrompt(suppress: Boolean) {
-        dataStore.edit { it[Keys.SUPPRESS_YOUTUBE_LOGIN_PROMPT] = suppress }
     }
 
     suspend fun setDismissedJoinSupportPrompt(dismissed: Boolean = true) {
@@ -910,15 +901,6 @@ class SettingsPreferences @Inject constructor(
     val likedSongsLocalSync: Flow<Boolean> = dataStore.data
         .recoverPreferences("SettingsPreferences")
         .map { it.readSafely(Keys.LIKED_SONGS_LOCAL_SYNC) ?: true }
-
-    /** Whether a liked song is also marked as liked on YouTube Music. */
-    val likedSongsYouTubeSync: Flow<Boolean> = dataStore.data
-        .recoverPreferences("SettingsPreferences")
-        .map { it.readSafely(Keys.LIKED_SONGS_YOUTUBE_SYNC) ?: true }
-
-    suspend fun setLikedSongsYouTubeSync(enabled: Boolean) {
-        dataStore.edit { it[Keys.LIKED_SONGS_YOUTUBE_SYNC] = enabled }
-    }
 
     suspend fun setLikedSongsLocalSync(enabled: Boolean) {
         dataStore.edit { it[Keys.LIKED_SONGS_LOCAL_SYNC] = enabled }

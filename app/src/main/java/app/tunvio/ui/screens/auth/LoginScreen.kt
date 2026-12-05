@@ -69,21 +69,17 @@ import app.tunvio.ui.components.adaptiveContentWidth
 import app.tunvio.ui.theme.ExpressivePillShape
 
 /**
- * YouTube Music-first onboarding.
+ * Guest onboarding. There is no YouTube Music account connection: the app
+ * always runs anonymously.
  *
- * First launch shows exactly two primary options:
- *  1. "Login with YouTube Music" — launches the existing YouTube Music web
- *     login flow (YouTubeLoginScreen / YtMusicAuthManager) to capture
- *     authentication cookies. Upon success the caller navigates to MainShell.
- *  2. "Continue as Guest" — persists guest mode (account-free) and enters
- *     MainShell immediately with local-first recommendations.
+ * First launch asks for a guest name (registered with the Tunvio backend)
+ * and enters MainShell with local-first recommendations.
  *
- * Last.fm is intentionally NOT part of this path anymore. It lives in
+ * Last.fm is intentionally NOT part of this path. It lives in
  * Settings → Integrations / Scrobbling and is fully optional.
  */
 @Composable
 fun LoginScreen(
-    onLoginWithYouTube: () -> Unit,
     onContinueAsGuest: () -> Unit,
     onGuestNameSubmitted: ((String) -> Unit)? = null,
     onRestoreBackupAndSignIn: ((String) -> Unit)? = null,
@@ -222,24 +218,7 @@ fun LoginScreen(
                 }
                 Spacer(Modifier.height(30.dp))
 
-                // 1. Primary: YouTube Music login — solid white on black.
-                Button(
-                    onClick = onLoginWithYouTube,
-                    enabled = !isBusy,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color.Black,
-                        disabledContainerColor = Color(0xFF3A3A3A),
-                        disabledContentColor = Color(0xFF9E9E9E),
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                ) {
-                    Text(stringResource(R.string.login_yt), fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(12.dp))
-
-                // 2. Guest mode (account-free, local-first) — outlined.
+                // Guest mode (account-free, local-first) — outlined.
                 // Kept as a full entry action of its own: the guest-name
                 // flow hangs off this button (see showGuestNameDialog).
                 OutlinedButton(

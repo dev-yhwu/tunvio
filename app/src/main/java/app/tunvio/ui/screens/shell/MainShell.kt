@@ -162,11 +162,9 @@ import javax.inject.Inject
 @HiltViewModel
 class MainShellViewModel @Inject constructor(
     val appUpdateManager: app.tunvio.data.update.AppUpdateManager,
-    val ytAuthManager: app.tunvio.data.ytmusic.YtMusicAuthManager,
     val settingsPreferences: app.tunvio.data.local.SettingsPreferences,
 ) : ViewModel() {
     val updateInfo = appUpdateManager.updateInfo
-    val ytConnection = ytAuthManager.connection
     val settings = settingsPreferences.settings
 
     fun dismissUpdate(version: String) {
@@ -175,12 +173,6 @@ class MainShellViewModel @Inject constructor(
 
     fun openUpdate(context: android.content.Context) {
         appUpdateManager.openUpdate(context)
-    }
-
-    fun setSuppressYouTubeLoginPrompt(suppress: Boolean) {
-        viewModelScope.launch {
-            settingsPreferences.setSuppressYouTubeLoginPrompt(suppress)
-        }
     }
 
     fun setDismissedJoinSupportPrompt(dismissed: Boolean = true) {
@@ -246,7 +238,6 @@ fun MainShell(
     onOpenSearchResultArtist: (String, String?) -> Unit = { _, _ -> },
     onOpenSearchResultAlbum: (String, String, String?) -> Unit = { _, _, _ -> },
     onOpenSearchResultPlaylist: (String) -> Unit = {},
-    onOpenYouTubeLogin: () -> Unit = {},
     onReturnToHome: () -> Boolean = { false },
     mainShellViewModel: MainShellViewModel = hiltViewModel(),
 ) {
@@ -271,85 +262,7 @@ fun MainShell(
             selectedTabIndex = pagerState.settledPage
         }
     }
-    val ytConnection by mainShellViewModel.ytConnection.collectAsStateWithLifecycle()
     val settings by mainShellViewModel.settings.collectAsStateWithLifecycle(initialValue = app.tunvio.data.local.MiscSettings())
-    var promptDismissedThisSession by rememberSaveable { mutableStateOf(false) }
-
-    // The legacy Telegram/community welcome dialog has been removed.
-    val shouldShowLoginPrompt = !ytConnection.isConnected &&
-        !settings.suppressYouTubeLoginPrompt &&
-        !promptDismissedThisSession
-
-    if (shouldShowLoginPrompt) {
-        var dontShowAgain by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = {
-                if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
-                promptDismissedThisSession = true
-            },
-            shape = RoundedCornerShape(28.dp),
-            containerColor = if (LocalLiquidGlass.current) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            title = {
-                Text(
-                    text = "Get better recommendations",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(
-                        text = "Log in to YouTube Music, or create a free account, to get personalized songs and queues.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { dontShowAgain = !dontShowAgain }
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Checkbox(
-                            checked = dontShowAgain,
-                            onCheckedChange = { dontShowAgain = it },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Don't show again",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
-                        promptDismissedThisSession = true
-                        onOpenYouTubeLogin()
-                    },
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text("Take me to YT Music login")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        if (dontShowAgain) mainShellViewModel.setSuppressYouTubeLoginPrompt(true)
-                        promptDismissedThisSession = true
-                    },
-                ) {
-                    Text("OK, thanks")
-                }
-            },
-        )
-    }
 
     val backgroundColor = MaterialTheme.colorScheme.background
     // Unconditional remember keeps composition stable; usage gated below.
@@ -390,7 +303,6 @@ fun MainShell(
                         onOpenListenTogether = onOpenListenTogether,
                         onOpenPodcasts = onOpenPodcasts,
                         onOpenPodcastShow = onOpenPodcastShow,
-                        onOpenYouTubeLogin = onOpenYouTubeLogin,
                         feedTapEvents = feedTapEvents,
                         onScrollToTopChanged = { isHomeScrolledToTop = it },
                     )

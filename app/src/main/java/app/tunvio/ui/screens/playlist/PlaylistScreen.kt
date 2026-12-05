@@ -107,7 +107,6 @@ import app.tunvio.data.generate.GeneratedTrack
 import app.tunvio.data.playlist.SavedPlaylist
 import app.tunvio.data.playlist.LIKED_SONGS_MODE
 import app.tunvio.data.playlist.LOCAL_SONGS_MODE
-import app.tunvio.data.playlist.isYouTubeOnly
 import app.tunvio.playback.toPlayableTrack
 import app.tunvio.ui.components.ArtworkImage
 import app.tunvio.ui.components.ScreenHeader
@@ -189,9 +188,7 @@ fun PlaylistScreen(
             var sortMenuExpanded by remember { mutableStateOf(false) }
             ScreenHeader(
                 title = if (selectedPlaylists.isNotEmpty()) stringResource(R.string.pl_selected_count, selectedPlaylists.size) else "Your library",
-                subtitle = if (selectedPlaylists.isNotEmpty()) stringResource(R.string.pl_select_more_hint) else if (state.playlists.any { it.isYouTubeOnly && it.remoteTrackCount == null }) {
-                    stringResource(R.string.pl_count_only, state.playlists.size)
-                } else {
+                subtitle = if (selectedPlaylists.isNotEmpty()) stringResource(R.string.pl_select_more_hint) else {
                     stringResource(R.string.pl_count_tracks, state.playlists.size, state.playlists.sumOf { it.remoteTrackCount ?: it.tracks.size })
                 },
                 actions = {
@@ -508,7 +505,6 @@ fun PlaylistScreen(
                                         }
                                     },
                                     onDelete = { viewModel.requestDelete(playlist.id) },
-                                    onMakeLocal = { viewModel.makeLocal(playlist.id) },
                                     onPlay = {
                                         musicPlayer.playQueue(
                                             playlist.tracks.map(GeneratedTrack::toPlayableTrack),
@@ -770,7 +766,6 @@ private fun PlaylistCard(
     onDownload: () -> Unit,
     onRegenerate: () -> Unit,
     onDelete: () -> Unit,
-    onMakeLocal: () -> Unit,
     onPlay: () -> Unit,
     isSelected: Boolean = false,
     onLongClick: () -> Unit = {},
@@ -881,11 +876,7 @@ private fun PlaylistCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    if (playlist.isYouTubeOnly) {
-                        "YouTube Music • ${playlist.remoteTrackCount?.let { stringResource(R.string.pl_yt_tracks, it) } ?: stringResource(R.string.pl_yt_connected)}"
-                    } else {
-                        stringResource(R.string.pl_subtitle_local, playlist.tracks.size, formatDate(playlist.createdAtMillis))
-                    },
+                    stringResource(R.string.pl_subtitle_local, playlist.tracks.size, formatDate(playlist.createdAtMillis)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -948,41 +939,31 @@ private fun PlaylistCard(
                         leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
                         onClick = { onDownload(); menuExpanded = false },
                     )
-                    if (playlist.isYouTubeOnly) {
+                    if (playlist.mode != LIKED_SONGS_MODE && !isLocalSongs) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.pl_make_local)) },
-                            leadingIcon = { Icon(Icons.Filled.BookmarkAdd, contentDescription = null) },
-                            onClick = { onMakeLocal(); menuExpanded = false },
-                        )
-                    } else {
-                        if (playlist.mode != LIKED_SONGS_MODE && !isLocalSongs) {
-                            DropdownMenuItem(
-                                text = { Text(if (isRegenerating) stringResource(R.string.pl_regenerating) else stringResource(R.string.pl_regenerate)) },
-                                leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
-                                enabled = !isRegenerating,
-                                onClick = { onRegenerate(); menuExpanded = false },
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.pl_change_cover)) },
-                            leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
-                            onClick = { onEditCover(); menuExpanded = false },
-                        )
-                        if (playlist.mode != LIKED_SONGS_MODE) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.common_rename)) },
-                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                onClick = { onRename(); menuExpanded = false },
-                            )
-                        }
-                    }
-                    if (!playlist.isYouTubeOnly) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.common_export)) },
-                            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                            onClick = { onExport(); menuExpanded = false },
+                            text = { Text(if (isRegenerating) stringResource(R.string.pl_regenerating) else stringResource(R.string.pl_regenerate)) },
+                            leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                            enabled = !isRegenerating,
+                            onClick = { onRegenerate(); menuExpanded = false },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.pl_change_cover)) },
+                        leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                        onClick = { onEditCover(); menuExpanded = false },
+                    )
+                    if (playlist.mode != LIKED_SONGS_MODE) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_rename)) },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            onClick = { onRename(); menuExpanded = false },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.common_export)) },
+                        leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                        onClick = { onExport(); menuExpanded = false },
+                    )
                     if (!isLocalSongs) DropdownMenuItem(
                         text = { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },

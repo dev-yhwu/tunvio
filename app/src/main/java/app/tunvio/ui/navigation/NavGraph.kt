@@ -83,20 +83,18 @@ class ArtistAlbumNavBridge @Inject constructor(val navigator: ArtistAlbumNavigat
 class AppRouteNavBridge @Inject constructor(val routeNavigator: AppRouteNavigator) : ViewModel()
 
 /**
- * Splash / onboarding gate for the YouTube Music-first flow.
+ * Splash / onboarding gate.
  *
  * Routes to MainShell when ANY onboarding signal is present:
  *  - a Last.fm session (legacy [AuthState.SignedIn]), OR
- *  - a YouTube Music connection (cookies captured via YtMusicAuthManager), OR
  *  - a previously-selected guest mode (account-free).
- * Otherwise routes to Login, which now shows only "Login with YouTube Music"
- * and "Continue as Guest".
+ * Otherwise routes to Login, which offers guest onboarding (there is no
+ * YouTube Music account connection anymore).
  */
 @HiltViewModel
 class LaunchGateViewModel @Inject constructor(
     authRepository: app.tunvio.data.repository.AuthRepository,
     sessionPreferences: app.tunvio.data.local.SessionPreferences,
-    ytAuthManager: app.tunvio.data.ytmusic.YtMusicAuthManager,
 ) : ViewModel() {
     sealed interface GateTarget {
         data object Loading : GateTarget
@@ -109,8 +107,7 @@ class LaunchGateViewModel @Inject constructor(
             authRepository.authState,
             sessionPreferences.session,
             sessionPreferences.guestMode,
-            ytAuthManager.connection,
-        ) { authState, session, guestMode, ytConnection ->
+        ) { authState, session, guestMode ->
             // Wait for DataStore to load before deciding; otherwise every
             // cold start would flash Login.
             if (!session.isLoaded) {
@@ -120,8 +117,6 @@ class LaunchGateViewModel @Inject constructor(
             } else if (authState is AuthState.SignedIn) {
                 GateTarget.MainShell
             } else if (guestMode) {
-                GateTarget.MainShell
-            } else if (ytConnection.isConnected) {
                 GateTarget.MainShell
             } else {
                 GateTarget.Login
@@ -246,10 +241,8 @@ fun KatMusicNavHost(
             val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
             val webAuthState by authViewModel.webAuthState.collectAsStateWithLifecycle()
 
-            // YouTube Music-first onboarding: any onboarded signal (Last.fm
-            // session, YT connection, or guest flag) skips straight to
-            // MainShell. YT login returns here via YouTubeLogin's onConnected
-            // pop, then this effect immediately forwards to MainShell.
+            // Onboarding: any onboarded signal (Last.fm session or the
+            // guest flag) skips straight to MainShell.
             LaunchedEffect(gateTarget, webAuthState) {
                 if (gateTarget == LaunchGateViewModel.GateTarget.MainShell &&
                     webAuthState == app.tunvio.ui.screens.auth.WebAuthState.Idle
@@ -263,9 +256,6 @@ fun KatMusicNavHost(
             val restoreError = (webAuthState as? app.tunvio.ui.screens.auth.WebAuthState.Error)?.message
             val restoring = webAuthState == app.tunvio.ui.screens.auth.WebAuthState.RestoringBackup
             LoginScreen(
-                onLoginWithYouTube = {
-                    navController.navigate(Screen.YouTubeLogin.route)
-                },
                 onContinueAsGuest = {
                     authViewModel.continueAsGuest()
                 },
@@ -347,9 +337,6 @@ fun KatMusicNavHost(
                 onOpenPodcastShow = { showId ->
                     navController.navigate(Screen.PodcastShow.createRoute(showId))
                 },
-                onOpenYouTubeLogin = {
-                    navController.navigate(Screen.YouTubeLogin.route)
-                },
                 onReturnToHome = {
                     if (navController.currentDestination?.route != Screen.MainShell.route) {
                         navController.popBackStack(Screen.MainShell.route, inclusive = false)
@@ -390,7 +377,6 @@ fun KatMusicNavHost(
                     onOpenHomeSections = { navController.navigate(Screen.HomeSections.route) },
                     onOpenExcludedSongs = { navController.navigate(Screen.ExcludedSongs.route) },
                     onOpenYouTubeImport = { navController.navigate(Screen.YouTubeImport.route) },
-                    onOpenYouTubeLogin = { navController.navigate(Screen.YouTubeLogin.route) },
                     onOpenExternalImport = { navController.navigate(Screen.ExternalPlaylistImport.route) },
                     onOpenSpotifyLogin = { navController.navigate(Screen.SpotifyLogin.route) },
                     onOpenSpotifyTokenImport = { navController.navigate(Screen.SpotifyTokenImport.route) },
@@ -536,27 +522,6 @@ fun KatMusicNavHost(
                     onImportSuccess = {
                         navController.popBackStack()
                     },
-                )
-            }
-        }
-
-        composable(Screen.YouTubeLogin.route) {
-            BackAwareScreen(onBack = { navController.popBackStack() }) {
-                app.tunvio.ui.screens.settings.YouTubeLoginScreen(
-                    onBack = { navController.popBackStack() },
-                    onConnected = { navController.popBackStack() },
-                    onOpenDesktopPairing = {
-                        navController.navigate(Screen.YouTubeDesktopPairing.route)
-                    },
-                )
-            }
-        }
-
-        composable(Screen.YouTubeDesktopPairing.route) {
-            BackAwareScreen(onBack = { navController.popBackStack() }) {
-                app.tunvio.ui.screens.settings.YouTubeDesktopPairingScreen(
-                    onBack = { navController.popBackStack() },
-                    onFinished = { navController.popBackStack() },
                 )
             }
         }

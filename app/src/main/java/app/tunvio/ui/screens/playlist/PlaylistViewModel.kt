@@ -12,7 +12,6 @@ import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.playlist.PlaylistExportEvents
 import app.tunvio.data.playlist.SavedPlaylist
 import app.tunvio.data.playlist.LIKED_SONGS_MODE
-import app.tunvio.data.playlist.isYouTubeOnly
 import app.tunvio.data.repository.AuthRepository
 import app.tunvio.util.FileExportHelper
 import app.tunvio.util.PlaylistExportFormat
@@ -72,11 +71,7 @@ class PlaylistViewModel @Inject constructor(
     private val fileExportHelper: FileExportHelper,
     private val generationStatus: app.tunvio.data.generate.GenerationStatus,
     private val exportEvents: PlaylistExportEvents,
-    private val ytMusicPreferences: app.tunvio.data.ytmusic.YtMusicPreferences,
-    private val ytMusicSyncManager: app.tunvio.data.ytmusic.YtMusicSyncManager,
-    private val ytMusicLibraryManager: app.tunvio.data.ytmusic.YtMusicLibraryManager,
     private val trackDownloadManager: app.tunvio.data.download.TrackDownloadManager,
-    private val innerTubeApi: app.tunvio.data.music.StreamApi,
     private val routeNavigator: app.tunvio.ui.navigation.AppRouteNavigator,
     private val localMusicLibrary: app.tunvio.data.localmusic.LocalMusicLibrary,
     private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository,
@@ -86,39 +81,11 @@ class PlaylistViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(PlaylistUiState())
     val uiState: StateFlow<PlaylistUiState> = _uiState.asStateFlow()
 
-    val syncedPlaylistIds: StateFlow<Set<Long>?> = ytMusicPreferences.syncedPlaylistIds
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
     /** Backend share tokens per playlist id (string form), from the
      *  library sync. Empty until the backend hands tokens back; the
      *  detail screen shows its Share link row only for ids present. */
     val shareTokens: StateFlow<Map<String, String>> = backendPreferences.shareTokens
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    fun toggleYtSync(playlistId: Long) {
-        viewModelScope.launch {
-            // A failed read must abort the toggle: an empty fallback here
-            // would rewrite the sync selection from a partial list.
-            val allIds = try {
-                playlistRepository.getAll().map { it.id }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (e: Exception) {
-                android.util.Log.e("PlaylistViewModel", "Couldn't read playlists for sync toggle", e)
-                _uiState.update { it.copy(toastMessage = "Couldn't read playlists. Try again.") }
-                return@launch
-            }
-            val current = ytMusicPreferences.syncedPlaylistIds.first() ?: allIds.toSet()
-            val isSynced = playlistId in current
-            ytMusicPreferences.togglePlaylistSync(allIds, playlistId, !isSynced)
-            if (ytMusicPreferences.syncEnabled.first()) {
-                runCatching { ytMusicSyncManager.syncNow("selection_change") }
-            }
-            _uiState.update {
-                it.copy(toastMessage = if (!isSynced) "Playlist added to YouTube Music sync" else "Playlist removed from YouTube Music sync")
-            }
-        }
-    }
 
     init {
         load()
@@ -146,29 +113,6 @@ class PlaylistViewModel @Inject constructor(
             // reload after the drag settles confirms the persisted order.
             playlistRepository.changes.debounce(750L).collect { load() }
         }
-        viewModelScope.launch {
-            ytMusicLibraryManager.playlists.collect { remote ->
-                val openRemoteId = _uiState.value.detailPlaylist
-                    ?.takeIf { it.isYouTubeOnly }
-                    ?.id
-                _uiState.update { current ->
-                    val local = current.playlists.filterNot { it.isYouTubeOnly }
-                    current.copy(playlists = mergeAndDeduplicatePlaylists(local, remote, current.sortMode))
-                }
-                if (openRemoteId != null && remote.any { it.id == openRemoteId }) {
-                    ytMusicLibraryManager.loadDetail(openRemoteId)?.let { refreshed ->
-                        _uiState.update { current ->
-                            current.copy(
-                                detailPlaylist = refreshed,
-                                playlists = current.playlists.map { playlist ->
-                                    if (playlist.id == refreshed.id) refreshed else playlist
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /** Re-reads from Room. Called on first composition and again whenever
@@ -191,8 +135,7 @@ class PlaylistViewModel @Inject constructor(
                 android.util.Log.e("PlaylistViewModel", "Error reading local playlists", e)
                 emptyList()
             }
-            val remote = runCatching { ytMusicLibraryManager.playlists.value }.getOrDefault(emptyList())
-            val all = mergeAndDeduplicatePlaylists(local, remote, _uiState.value.sortMode)
+            val all = sortPlaylists(local, _uiState.value.sortMode).distinctBy { it.id }
             val newest = justGeneratedId ?: all.maxByOrNull { it.createdAtMillis }?.id
             _uiState.update { current ->
                 val currentDetailId = current.detailPlaylist?.id
@@ -221,14 +164,6 @@ class PlaylistViewModel @Inject constructor(
                     }
                 }
             }
-            try {
-                ytMusicLibraryManager.refresh()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (e: Exception) {
-                android.util.Log.e("PlaylistViewModel", "Error refreshing YT library", e)
-            }
-            runCatching { ytMusicSyncManager.syncNow("playlist_open") }
         }
     }
 
@@ -236,32 +171,7 @@ class PlaylistViewModel @Inject constructor(
     fun loadDetail(playlistId: Long) {
         viewModelScope.launch {
             _uiState.update { it.copy(isDetailLoading = true) }
-            val pl = if (playlistId < 0L) {
-                ytMusicLibraryManager.loadDetail(playlistId) { updated ->
-                    _uiState.update { current ->
-                        current.copy(
-                            isDetailLoading = updated.tracks.isEmpty() && current.isDetailLoading,
-                            detailPlaylist = updated,
-                            playlists = current.playlists.map { existing ->
-                                if (existing.id == updated.id) updated else existing
-                            },
-                        )
-                    }
-                    if (updated.tracks.isNotEmpty()) {
-                        viewModelScope.launch {
-                            try {
-                                artworkRepository.enrichBatch(updated.tracks.take(10).map { t -> t.name to t.artist })
-                            } catch (cancellation: CancellationException) {
-                                throw cancellation
-                            } catch (e: Exception) {
-                                android.util.Log.e("PlaylistViewModel", "Error pre-warming artwork", e)
-                            }
-                        }
-                    }
-                }
-            } else {
-                playlistRepository.getById(playlistId)
-            }
+            val pl = playlistRepository.getById(playlistId)
             _uiState.update {
                 it.copy(
                     isDetailLoading = false,
@@ -309,20 +219,6 @@ class PlaylistViewModel @Inject constructor(
                     .thenByDescending { it.remoteTrackCount ?: it.tracks.size }
             },
         )
-
-    private fun mergeAndDeduplicatePlaylists(
-        local: List<SavedPlaylist>,
-        remote: List<SavedPlaylist>,
-        mode: PlaylistSortMode,
-    ): List<SavedPlaylist> {
-        val dedupedRemote = remote.filterNot { r ->
-            local.any { l ->
-                (l.remotePlaylistId != null && l.remotePlaylistId == r.remotePlaylistId) ||
-                l.title.equals(r.title, ignoreCase = true)
-            }
-        }
-        return sortPlaylists(local + dedupedRemote, mode).distinctBy { it.id }
-    }
 
     /** Creates refreshable-by-recreation smart playlist snapshots from local listening history. */
     fun createSmartPlaylists() {
@@ -418,26 +314,6 @@ class PlaylistViewModel @Inject constructor(
         }
     }
 
-    fun makeLocal(id: Long) {
-        viewModelScope.launch {
-            val saved = try {
-                ytMusicLibraryManager.makeLocal(id)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (e: Exception) {
-                android.util.Log.e("PlaylistViewModel", "Make-local failed for $id", e)
-                null
-            }
-            _uiState.update {
-                it.copy(
-                    toastMessage = if (saved != null) "${saved.title} is now available locally" else "Couldn't make playlist local",
-                    detailPlaylist = saved ?: it.detailPlaylist,
-                )
-            }
-            if (saved != null) load(justGeneratedId = saved.id)
-        }
-    }
-
     fun setCustomCover(id: Long, uri: String?) {
         viewModelScope.launch {
             playlistRepository.setCustomCover(id, uri)
@@ -454,11 +330,7 @@ class PlaylistViewModel @Inject constructor(
             ?: return
         viewModelScope.launch {
             val willBePinned = !playlist.isPinned
-            if (id < 0L) {
-                ytMusicLibraryManager.togglePinned(id, willBePinned)
-            } else {
-                playlistRepository.setPinned(id, willBePinned)
-            }
+            playlistRepository.setPinned(id, willBePinned)
             _uiState.update { current ->
                 val updatedPlaylists = current.playlists.map { if (it.id == id) it.copy(isPinned = willBePinned) else it }
                 val sorted = sortPlaylists(updatedPlaylists, current.sortMode)
@@ -468,39 +340,23 @@ class PlaylistViewModel @Inject constructor(
                     toastMessage = if (willBePinned) "Playlist pinned to top" else "Playlist unpinned",
                 )
             }
-            if (id >= 0L) load()
+            load()
         }
     }
 
     fun removeTrack(playlistId: Long, index: Int) {
         val before = _uiState.value.detailPlaylist?.takeIf { it.id == playlistId }
-        if (playlistId < 0L && before != null && index in before.tracks.indices) {
-            _uiState.update { current ->
-                current.copy(
-                    detailPlaylist = before.copy(
-                        tracks = before.tracks.filterIndexed { trackIndex, _ -> trackIndex != index },
-                        remoteTrackCount = before.remoteTrackCount?.let { maxOf(0, it - 1) },
-                    ),
-                )
-            }
-        }
         viewModelScope.launch {
-            val updated = if (playlistId < 0L) {
-                ytMusicLibraryManager.removeTrack(playlistId, index)
-            } else {
-                playlistRepository.removeTrack(playlistId, index)
-            }
+            val updated = playlistRepository.removeTrack(playlistId, index)
             _uiState.update { current ->
                 val removed = before != null && updated != null && updated.tracks.size < before.tracks.size
                 current.copy(
                     detailPlaylist = if (current.detailPlaylist?.id == playlistId) updated ?: before else current.detailPlaylist,
-                    toastMessage = if (removed || playlistId >= 0L) "Song removed from playlist" else "Couldn't remove song",
+                    toastMessage = "Song removed from playlist",
                 )
             }
-            if (playlistId >= 0L) {
-                load()
-                localMusicLibrary.cleanupOrphansAsync()
-            }
+            load()
+            localMusicLibrary.cleanupOrphansAsync()
         }
     }
 
@@ -512,10 +368,6 @@ class PlaylistViewModel @Inject constructor(
      */
     fun moveTrack(playlistId: Long, fromIndex: Int, toIndex: Int) {
         if (fromIndex == toIndex) return
-        if (playlistId < 0L) {
-            _uiState.update { it.copy(toastMessage = "Reorder works for local playlists") }
-            return
-        }
         val current = _uiState.value.detailPlaylist?.takeIf { it.id == playlistId } ?: return
         if (fromIndex !in current.tracks.indices || toIndex !in current.tracks.indices) return
         val reordered = current.tracks.toMutableList().apply {
@@ -556,22 +408,8 @@ class PlaylistViewModel @Inject constructor(
     fun confirmDelete() {
         val id = _uiState.value.deleteConfirmForPlaylistId ?: return
         viewModelScope.launch {
-            val playlist = _uiState.value.playlists.find { it.id == id }
-            if (playlist != null) {
-                val ytId = playlist.remotePlaylistId
-                if (ytId != null) {
-                    try {
-                        val actualId = if (ytId.startsWith("VL")) ytId.drop(2) else ytId
-                        innerTubeApi.deleteRemotePlaylist(actualId)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-            }
-            if (id >= 0L) {
-                playlistRepository.delete(id)
-                localMusicLibrary.cleanupOrphansAsync()
-            }
+            playlistRepository.delete(id)
+            localMusicLibrary.cleanupOrphansAsync()
             _uiState.update { it.copy(deleteConfirmForPlaylistId = null) }
             load()
         }
@@ -580,21 +418,7 @@ class PlaylistViewModel @Inject constructor(
     fun deleteMultiple(ids: Set<Long>) {
         viewModelScope.launch {
             for (id in ids) {
-                val playlist = _uiState.value.playlists.find { it.id == id }
-                if (playlist != null) {
-                    val ytId = playlist.remotePlaylistId
-                    if (ytId != null) {
-                        try {
-                            val actualId = if (ytId.startsWith("VL")) ytId.drop(2) else ytId
-                            innerTubeApi.deleteRemotePlaylist(actualId)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-                }
-                if (id >= 0L) {
-                    playlistRepository.delete(id)
-                }
+                playlistRepository.delete(id)
             }
             localMusicLibrary.cleanupOrphansAsync()
             load()
@@ -644,28 +468,11 @@ class PlaylistViewModel @Inject constructor(
             var playlist = _uiState.value.playlists.firstOrNull { it.id == playlistId }
                 ?: _uiState.value.detailPlaylist?.takeIf { it.id == playlistId }
                 ?: runCatching { playlistRepository.getById(playlistId) }.getOrNull()
-            if (playlist == null && playlistId < 0L) {
-                playlist = runCatching { ytMusicLibraryManager.loadDetail(playlistId) }.getOrNull()
-            }
             if (playlist == null) {
                 _uiState.update { it.copy(toastMessage = "Playlist could not be loaded") }
                 return@launch
             }
-            var tracks = playlist.tracks
-            if (tracks.isEmpty() && playlist.isYouTubeOnly) {
-                val refreshed = runCatching { ytMusicLibraryManager.loadDetail(playlistId) }.getOrNull()
-                if (refreshed != null && refreshed.tracks.isNotEmpty()) {
-                    tracks = refreshed.tracks
-                    _uiState.update { current ->
-                        current.copy(
-                            detailPlaylist = if (current.detailPlaylist?.id == playlistId) refreshed else current.detailPlaylist,
-                            playlists = current.playlists.map { existing ->
-                                if (existing.id == refreshed.id) refreshed else existing
-                            },
-                        )
-                    }
-                }
-            }
+            val tracks = playlist.tracks
             if (tracks.isEmpty()) {
                 _uiState.update { it.copy(toastMessage = "No songs to download in this playlist") }
                 return@launch

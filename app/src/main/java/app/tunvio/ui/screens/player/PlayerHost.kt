@@ -351,7 +351,6 @@ class PlayerViewModel @Inject constructor(
     val navigator: app.tunvio.ui.navigation.ArtistAlbumNavigator,
     val genreExplorer: app.tunvio.ui.screens.genres.GenreExplorer,
     val mixLauncher: app.tunvio.ui.screens.generate.MixLauncher,
-    private val ytMusicLibraryManager: app.tunvio.data.ytmusic.YtMusicLibraryManager,
     private val trackLikeController: app.tunvio.data.playlist.TrackLikeController,
     private val downloadManager: app.tunvio.data.download.TrackDownloadManager,
     private val routeNavigator: app.tunvio.ui.navigation.AppRouteNavigator,
@@ -468,11 +467,6 @@ class PlayerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            ytMusicLibraryManager.playlists.collect {
-                if (customPlaylistsLoaded) refreshCustomPlaylists()
-            }
-        }
-        viewModelScope.launch {
             combine(
                 player.chromeState.map { it.current }.distinctUntilChanged(),
                 settingsPreferences.settings.map { it.wordByWordLyrics }.distinctUntilChanged(),
@@ -550,16 +544,9 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun refreshCustomPlaylists() {
         try {
-            val local = playlistRepository.getAll()
+            _customPlaylists.value = playlistRepository.getAll()
                 .filter { it.mode == "custom" || it.mode == LIKED_SONGS_MODE }
                 .sortedByDescending { it.mode == LIKED_SONGS_MODE }
-            val remote = ytMusicLibraryManager.playlists.value.filterNot { r ->
-                local.any { l ->
-                    (l.remotePlaylistId != null && l.remotePlaylistId == r.remotePlaylistId) ||
-                    l.title.equals(r.title, ignoreCase = true)
-                }
-            }
-            _customPlaylists.value = (local + remote).distinctBy { it.id }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -747,25 +734,14 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val generatedTrack = track.toGeneratedTrack()
-                var remoteChanged = false
                 var anyAdded = false
                 playlistIds.forEach { playlistId ->
                     val allowDuplicate = playlistId in duplicatePlaylistIds
-                    if (playlistId < 0L) {
-                        val added = ytMusicLibraryManager.addTrack(playlistId, generatedTrack, allowDuplicate)
-                        remoteChanged = remoteChanged || added
-                        anyAdded = anyAdded || added
-                    } else {
-                        anyAdded = playlistRepository.addTrack(
-                            id = playlistId,
-                            track = generatedTrack,
-                            allowDuplicate = allowDuplicate,
-                        ) != null || anyAdded
-                    }
-                }
-                if (remoteChanged) {
-                    ytMusicLibraryManager.refresh()
-                    refreshCustomPlaylists()
+                    anyAdded = playlistRepository.addTrack(
+                        id = playlistId,
+                        track = generatedTrack,
+                        allowDuplicate = allowDuplicate,
+                    ) != null || anyAdded
                 }
                 _toastMessage.emit(if (anyAdded) "Added to playlist" else "Couldn't add to playlist")
             }
@@ -784,15 +760,11 @@ class PlayerViewModel @Inject constructor(
                     }
             }
             .mapTo(mutableSetOf(), SavedPlaylist::id)
-        val remoteIds = playlistIds.filterTo(mutableSetOf()) { it < 0L }
-        return localDuplicates + ytMusicLibraryManager.findDuplicatePlaylistIds(remoteIds, generatedTrack)
+        return localDuplicates
     }
 
-    suspend fun findCachedDuplicatePlaylistIds(playlistIds: Set<Long>, track: PlayableTrack): Set<Long> {
-        val generatedTrack = track.toGeneratedTrack()
-        val remoteIds = playlistIds.filterTo(mutableSetOf()) { it < 0L }
-        return ytMusicLibraryManager.findCachedDuplicatePlaylistIds(remoteIds, generatedTrack)
-    }
+    suspend fun findCachedDuplicatePlaylistIds(playlistIds: Set<Long>, track: PlayableTrack): Set<Long> =
+        emptySet()
 
     fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
         if (title.isBlank()) return
@@ -856,7 +828,7 @@ class PlayerViewModel @Inject constructor(
                 _toastMessage.tryEmit("Couldn't update Liked Songs")
                 return@launch
             }
-            reportYouTubeMirror(change)
+            change
         }
     }
 
@@ -871,16 +843,7 @@ class PlayerViewModel @Inject constructor(
                 _toastMessage.tryEmit("Couldn't update Liked Songs")
                 return@launch
             }
-            reportYouTubeMirror(change)
-        }
-    }
-
-    private fun reportYouTubeMirror(change: app.tunvio.data.playlist.LikeChange) {
-        if (!change.youTubeMirrored) {
-            _toastMessage.tryEmit(
-                if (change.liked) "Couldn't like this song on YouTube Music"
-                else "Couldn't remove the like on YouTube Music",
-            )
+            change
         }
     }
 }

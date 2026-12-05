@@ -28,15 +28,18 @@ class YouTubePlaybackRequestTest {
         assertFalse(playbackPlayerBody("video-id", context, null, "  ").containsKey("serviceIntegrityDimensions"))
     }
 
-    @Test fun signedInClientPrecedesPreviousAnonymousWinner() {
-        val ordered = listOf("ANDROID_VR", "IOS", "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB_REMIX")
-            .sortedBy { playbackClientPriority(it, true, "ANDROID_VR") }
-        assertEquals(listOf("WEB_REMIX", "ANDROID_VR", "IOS", "TVHTML5_SIMPLY_EMBEDDED_PLAYER"), ordered)
-    }
-
     @Test fun anonymousPlaybackKeepsPreviousWinnerFirst() {
         val ordered = listOf("ANDROID_VR", "IOS", "WEB_REMIX")
-            .sortedBy { playbackClientPriority(it, false, "IOS") }
+            .sortedBy { playbackClientPriority(it, "IOS") }
         assertEquals(listOf("IOS", "ANDROID_VR", "WEB_REMIX"), ordered)
+    }
+
+    @Test fun webRemixIsNeverPromotedWithoutAWinner() {
+        // The connected-mode WEB_REMIX promotion is gone: with no previous
+        // winner, every client shares the default priority and the stable
+        // sort keeps the roster's own order (WEB_REMIX last).
+        val ordered = listOf("ANDROID_VR", "IOS", "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB_REMIX")
+            .sortedBy { playbackClientPriority(it, null) }
+        assertEquals(listOf("ANDROID_VR", "IOS", "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB_REMIX"), ordered)
     }
 }

@@ -323,9 +323,9 @@ private fun getTargetSectionIndex(settingId: String?): Int {
             "Canvas" -> 3
             else -> 0
         }
-        SettingsTab.YOUTUBE -> if (entry.section == "Liked Songs") 1 else 0
         SettingsTab.SPOTIFY -> 0
         SettingsTab.LIBRARY -> when (entry.section) {
+            "Liked Songs" -> 3
             "Content" -> 1
             "Imports", "Imports & Addons", "Modules & Addons" -> 2
             else -> 0
@@ -418,13 +418,6 @@ enum class SettingsTab(
         subtitle = "Themes, Colors, Artwork, Lyrics",
         icon = Icons.Filled.Palette,
     ),
-    YOUTUBE(
-        titleRes = R.string.set_cat_yt,
-        subtitleRes = R.string.set_cat_yt_sub,
-        title = "YouTube & Sync",
-        subtitle = "Account connection, 24/7 Library sync, Channels, History",
-        icon = Icons.Filled.CloudSync,
-    ),
     SPOTIFY(
         titleRes = R.string.set_cat_spotify,
         subtitleRes = R.string.set_cat_spotify_sub,
@@ -479,7 +472,6 @@ fun SettingsScreen(
     onOpenHomeSections: () -> Unit = {},
     onOpenExcludedSongs: () -> Unit = {},
     onOpenYouTubeImport: () -> Unit = {},
-    onOpenYouTubeLogin: () -> Unit = {},
     onOpenExternalImport: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onOpenSpotifyTokenImport: () -> Unit = {},
@@ -492,17 +484,7 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadCount by viewModel.downloadCount.collectAsStateWithLifecycle()
     val downloadTotalBytes by viewModel.downloadTotalBytes.collectAsStateWithLifecycle()
-    val ytConnection by viewModel.ytConnection.collectAsStateWithLifecycle()
-    val ytSyncEnabled by viewModel.ytSyncEnabled.collectAsStateWithLifecycle()
-    val ytHistorySyncEnabled by viewModel.ytHistorySyncEnabled.collectAsStateWithLifecycle()
-    val ytSyncState by viewModel.ytSyncState.collectAsStateWithLifecycle()
-    val ytLastSyncAt by viewModel.ytLastSyncAt.collectAsStateWithLifecycle()
-    val syncedPlaylistIds by viewModel.syncedPlaylistIds.collectAsStateWithLifecycle()
     val allPlaylists by viewModel.allPlaylists.collectAsStateWithLifecycle()
-    val ytAccountPlaylists by viewModel.ytAccountPlaylists.collectAsStateWithLifecycle()
-    val hiddenYtLibraryPlaylistIds by viewModel.hiddenYtLibraryPlaylistIds.collectAsStateWithLifecycle()
-    val ytChannels by viewModel.ytChannels.collectAsStateWithLifecycle()
-    val ytChannelsLoading by viewModel.ytChannelsLoading.collectAsStateWithLifecycle()
     val spotifyConnected by viewModel.spotifyConnected.collectAsStateWithLifecycle()
     val eq by viewModel.equalizer.collectAsStateWithLifecycle()
     val usbExclusiveEnabled by viewModel.usbExclusiveEnabled.collectAsStateWithLifecycle()
@@ -548,12 +530,7 @@ fun SettingsScreen(
     var showTranslationLanguageDialog by remember { mutableStateOf(false) }
     var showLoudnessDialog by remember { mutableStateOf(false) }
     var showClarityPresetDialog by remember { mutableStateOf(false) }
-    var showSyncPlaylistsSheet by remember { mutableStateOf(false) }
-    var showYtLibraryVisibilitySheet by remember { mutableStateOf(false) }
-    var showYtChannelSheet by remember { mutableStateOf(false) }
-    var showYtDisconnectConfirm by remember { mutableStateOf(false) }
     var showSpotifyDisconnectConfirm by remember { mutableStateOf(false) }
-    var showCookieLoginDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var activeToggleDetail by remember { mutableStateOf<ToggleDetailInfo?>(null) }
     val currentLanguage = remember(misc.appLanguageTag) { AppLanguage.fromTag(misc.appLanguageTag) }
@@ -782,18 +759,9 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionLabel("Your music services")
-                                SettingsGroup(rowCount = 3) { index, position ->
+                                SettingsGroup(rowCount = 2) { index, position ->
                                     when (index) {
                                         0 -> SettingsActionCard(
-                                            icon = Icons.Filled.CloudSync,
-                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            title = stringResource(R.string.set_cat_yt),
-                                            subtitle = stringResource(R.string.set_cat_yt_sub),
-                                            onClick = { activeTab = SettingsTab.YOUTUBE },
-                                            position = position,
-                                        )
-                                        1 -> SettingsActionCard(
                                             icon = Icons.Filled.PlayCircle,
                                             iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                             iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -802,7 +770,7 @@ fun SettingsScreen(
                                             onClick = { activeTab = SettingsTab.SPOTIFY },
                                             position = position,
                                         )
-                                        2 -> SettingsActionCard(
+                                        1 -> SettingsActionCard(
                                             icon = Icons.Filled.Album,
                                             iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
                                             iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -1751,218 +1719,6 @@ fun SettingsScreen(
 
                     }
 
-                    SettingsTab.YOUTUBE -> {
-                        item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionLabel(stringResource(R.string.settings_section_youtube))
-                    val ytConnected = ytConnection.isConnected
-                    val syncSubtitle = when (val sync = ytSyncState) {
-                        is app.tunvio.data.ytmusic.YtSyncState.Running ->
-                            "Syncing ${sync.current}/${sync.total} \u2022 ${sync.label}"
-                        is app.tunvio.data.ytmusic.YtSyncState.Completed ->
-                            "Playlists mirror to your account \u2022 synced ${relativeTime(sync.atMillis)}"
-                        is app.tunvio.data.ytmusic.YtSyncState.Failed ->
-                            "Last pass failed \u2014 will retry automatically"
-                        else ->
-                            if (!ytConnected) "Connect an account first"
-                            else if (ytSyncEnabled) "Selected playlists mirror to your account, 24/7" + lastSyncSuffix(ytLastSyncAt)
-                            else "Keep your YT Music library in sync with Tunvio"
-                    }
-                    // Display name of the active channel: the picked entry when
-                    // the channel list was loaded, otherwise the stored name.
-                    val currentChannelName = ytChannels.firstOrNull {
-                        it.channelId == ytConnection.onBehalfOfUser &&
-                            it.authUserIndex == ytConnection.authUserIndex &&
-                            it.pageId == ytConnection.pageId
-                    }?.accountName ?: ytConnection.accountName
-                    val ytRowCount = if (ytConnected) 7 else 3
-                    SettingsGroup(rowCount = ytRowCount) { index, position ->
-                        if (!ytConnected) {
-                            when (index) {
-                                0 -> SettingsActionCard(
-                                    icon = Icons.Filled.CloudSync,
-                                    iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    title = stringResource(R.string.settings_connect_yt),
-                                    subtitle = stringResource(R.string.settings_connect_yt_sub),
-                                    onClick = onOpenYouTubeLogin,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.account"),
-                                )
-                                1 -> SettingsActionCard(
-                                    icon = Icons.Filled.Key,
-                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    title = stringResource(R.string.settings_cookie_login),
-                                    subtitle = stringResource(R.string.settings_cookie_login_sub),
-                                    onClick = { showCookieLoginDialog = true },
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.cookie_login"),
-                                )
-                                2 -> SettingsToggleCard(
-                                    icon = Icons.Filled.CloudSync,
-                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    title = stringResource(R.string.settings_yt_sync),
-                                    subtitle = syncSubtitle,
-                                    checked = false,
-                                    onCheckedChange = viewModel::setYtSyncEnabled,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.sync"),
-                                )
-                            }
-                        } else {
-                            when (index) {
-                                0 -> YouTubeAccountRow(
-                                    accountName = ytConnection.accountName,
-                                    channelHandle = ytConnection.channelHandle,
-                                    onDisconnect = { showYtDisconnectConfirm = true },
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.account"),
-                                )
-                                1 -> SettingsToggleCard(
-                                    icon = Icons.Filled.CloudSync,
-                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    title = stringResource(R.string.settings_yt_sync),
-                                    subtitle = syncSubtitle,
-                                    checked = ytSyncEnabled,
-                                    onCheckedChange = viewModel::setYtSyncEnabled,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.sync"),
-                                )
-                                2 -> SettingsActionCard(
-                                    icon = Icons.Filled.SwitchAccount,
-                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    title = stringResource(R.string.set_yt_channel_row),
-                                    subtitle = currentChannelName.ifBlank { stringResource(R.string.set_channel_default) },
-                                    onClick = {
-                                        viewModel.loadYtChannels()
-                                        showYtChannelSheet = true
-                                    },
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.channel"),
-                                )
-                            3 -> if (ytConnected) {
-                                val selectedCount = syncedPlaylistIds?.size ?: allPlaylists.size
-                                val syncCountText = if (syncedPlaylistIds == null || selectedCount == allPlaylists.size) {
-                                    stringResource(R.string.set_sync_all, allPlaylists.size)
-                                } else {
-                                    stringResource(R.string.set_sync_partial, selectedCount, allPlaylists.size)
-                                }
-                                SettingsActionCard(
-                                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    title = stringResource(R.string.settings_select_playlists),
-                                    subtitle = syncCountText,
-                                    onClick = { showSyncPlaylistsSheet = true },
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.select_playlists"),
-                                )
-                            } else {
-                                SettingsActionCard(
-                                    icon = Icons.AutoMirrored.Filled.QueueMusic,
-                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    title = stringResource(R.string.set_import_yt),
-                                    subtitle = stringResource(R.string.set_import_yt_sub),
-                                    onClick = onOpenYouTubeImport,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.import"),
-                                )
-                            }
-                            4 -> if (ytConnected) {
-                                val shownCount = ytAccountPlaylists.count { it.id !in hiddenYtLibraryPlaylistIds }
-                                val visibilitySubtitle = if (shownCount == ytAccountPlaylists.size) {
-                                    stringResource(R.string.set_yt_shown_all, ytAccountPlaylists.size)
-                                } else {
-                                    stringResource(R.string.set_yt_shown_partial, shownCount, ytAccountPlaylists.size)
-                                }
-                                SettingsActionCard(
-                                    icon = Icons.Filled.Visibility,
-                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    title = stringResource(R.string.settings_yt_shown),
-                                    subtitle = visibilitySubtitle,
-                                    onClick = { showYtLibraryVisibilitySheet = true },
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.shown_playlists"),
-                                )
-                            }
-                            5 -> SettingsActionCard(
-                                icon = Icons.AutoMirrored.Filled.QueueMusic,
-                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = stringResource(R.string.settings_make_local),
-                                subtitle = stringResource(R.string.settings_make_local_sub),
-                                onClick = onOpenYouTubeImport,
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "youtube.import"),
-                            )
-                            6 -> if (ytConnected) {
-                                SettingsToggleCard(
-                                    icon = Icons.Filled.History,
-                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    title = stringResource(R.string.settings_yt_history),
-                                    subtitle = if (ytHistorySyncEnabled) {
-                                        stringResource(R.string.set_yt_hist_on)
-                                    } else {
-                                        stringResource(R.string.set_yt_hist_off)
-                                    },
-                                    checked = ytHistorySyncEnabled,
-                                    onCheckedChange = viewModel::setYtHistorySyncEnabled,
-                                    position = position,
-                                    isHighlighted = (highlightedSettingId == "youtube.history"),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SectionLabel("Liked Songs")
-                                val likedLocalSync by viewModel.likedSongsLocalSync.collectAsStateWithLifecycle()
-                                val likedYouTubeSync by viewModel.likedSongsYouTubeSync.collectAsStateWithLifecycle()
-                                SettingsGroup(rowCount = 2) { index, position ->
-                                    when (index) {
-                                        0 -> SettingsToggleCard(
-                                            icon = Icons.Filled.Favorite,
-                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            title = "Save to Liked Songs",
-                                            subtitle = "Keep a Liked Songs list in this app",
-                                            checked = likedLocalSync,
-                                            onCheckedChange = viewModel::setLikedSongsLocalSync,
-                                            position = position,
-                                            isHighlighted = (highlightedSettingId == "liked.local"),
-                                        )
-                                        else -> SettingsToggleCard(
-                                            icon = Icons.Filled.CloudSync,
-                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
-                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            title = "Sync Liked Songs to YouTube Music",
-                                            subtitle = if (ytConnection.isConnected) {
-                                                "Also mark liked songs as liked on YouTube Music"
-                                            } else {
-                                                "Connect a YouTube Music account to mirror your likes"
-                                            },
-                                            checked = likedYouTubeSync,
-                                            onCheckedChange = viewModel::setLikedSongsYouTubeSync,
-                                            position = position,
-                                            isHighlighted = (highlightedSettingId == "liked.youtube"),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-        }
-
                     SettingsTab.SPOTIFY -> {
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2149,6 +1905,26 @@ fun SettingsScreen(
                         }
 
 
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionLabel("Liked Songs")
+                                val likedLocalSync by viewModel.likedSongsLocalSync.collectAsStateWithLifecycle()
+                                SettingsGroup(rowCount = 1) { index, position ->
+                                    SettingsToggleCard(
+                                        icon = Icons.Filled.Favorite,
+                                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        title = "Save to Liked Songs",
+                                        subtitle = "Keep a Liked Songs list in this app",
+                                        checked = likedLocalSync,
+                                        onCheckedChange = viewModel::setLikedSongsLocalSync,
+                                        position = position,
+                                        isHighlighted = (highlightedSettingId == "liked.local"),
+                                    )
+                                }
+                            }
+                        }
 
                     }
 
@@ -2446,24 +2222,6 @@ fun SettingsScreen(
         )
     }
 
-    // -- YouTube Music disconnect confirm --
-    if (showYtDisconnectConfirm) {
-        AlertDialog(
-            onDismissRequest = { showYtDisconnectConfirm = false },
-            title = { Text(stringResource(R.string.dialog_disconnect_yt_title)) },
-            text = { Text(stringResource(R.string.dialog_disconnect_yt_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showYtDisconnectConfirm = false
-                    viewModel.disconnectYouTube()
-                }) { Text(stringResource(R.string.common_disconnect)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showYtDisconnectConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
-            },
-        )
-    }
-
     // -- Spotify disconnect confirm --
     if (showSpotifyDisconnectConfirm) {
         AlertDialog(
@@ -2491,17 +2249,6 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showSpotifyDisconnectConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
-            },
-        )
-    }
-
-    if (showCookieLoginDialog) {
-        CookieLoginDialog(
-            onDismiss = { showCookieLoginDialog = false },
-            onConnect = { cookies ->
-                viewModel.connectWithCookies(cookies) { success, _ ->
-                    if (success) showCookieLoginDialog = false
-                }
             },
         )
     }
@@ -2817,43 +2564,6 @@ fun SettingsScreen(
                 showClarityPresetDialog = false
             },
             onDismiss = { showClarityPresetDialog = false },
-        )
-    }
-
-    // -- Selective Playlist Sync sheet --
-    if (showSyncPlaylistsSheet) {
-        SyncPlaylistsSheet(
-            playlists = allPlaylists,
-            syncedIds = syncedPlaylistIds,
-            onToggleSync = viewModel::togglePlaylistSync,
-            onSelectAll = viewModel::selectAllPlaylistsForSync,
-            onDismiss = { showSyncPlaylistsSheet = false },
-        )
-    }
-
-    if (showYtLibraryVisibilitySheet) {
-        YouTubeLibraryVisibilitySheet(
-            playlists = ytAccountPlaylists,
-            hiddenIds = hiddenYtLibraryPlaylistIds,
-            onSetVisible = viewModel::setYtLibraryPlaylistVisible,
-            onSetAllVisible = viewModel::setAllYtLibraryPlaylistsVisible,
-            onDismiss = { showYtLibraryVisibilitySheet = false },
-        )
-    }
-
-    if (showYtChannelSheet) {
-        YouTubeChannelSheet(
-            channels = ytChannels,
-            isLoading = ytChannelsLoading,
-            selectedChannelId = ytConnection.onBehalfOfUser,
-            selectedAuthUser = ytConnection.authUserIndex,
-            selectedPageId = ytConnection.pageId,
-            onReload = viewModel::loadYtChannels,
-            onSelect = {
-                viewModel.selectYtChannel(it)
-                showYtChannelSheet = false
-            },
-            onDismiss = { showYtChannelSheet = false },
         )
     }
 
@@ -4071,71 +3781,6 @@ private fun SettingsSearchEmptyState(query: String) {
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun YouTubeAccountRow(
-    accountName: String,
-    channelHandle: String?,
-    onDisconnect: () -> Unit,
-    position: GroupPosition,
-    isHighlighted: Boolean = false,
-) {
-    val shape = groupShape(position)
-    Card(
-        shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize()
-            .settingHighlightGlow(isHighlighted = isHighlighted, shape = shape),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBadge(
-                Icons.Filled.SmartDisplay,
-                MaterialTheme.colorScheme.errorContainer,
-                MaterialTheme.colorScheme.onErrorContainer,
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "YouTube Music Account",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    accountName.ifBlank { "Connected" },
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                if (!channelHandle.isNullOrBlank()) {
-                    Text(
-                        channelHandle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            FilledTonalIconButton(
-                onClick = onDisconnect,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = stringResource(R.string.set_disconnect_cd))
-            }
         }
     }
 }
@@ -5502,459 +5147,6 @@ private fun EqNativeSlider(
     }
 }
 
-/** Controls which connected-account playlists appear in KatMusic. This is
- * intentionally independent from importing and two-way sync. */
-/**
- * Lets the user pick which YouTube channel/profile answers inside the
- * current session. Cookies are identical for every channel (which is why a
- * cookie-only client always lands on the first one) — the choice is sent
- * per-request as the InnerTube delegation flag instead.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun YouTubeChannelSheet(
-    channels: List<app.tunvio.data.music.YtChannelOption>,
-    isLoading: Boolean,
-    selectedChannelId: String?,
-    selectedAuthUser: Int?,
-    selectedPageId: String = "",
-    onReload: () -> Unit,
-    onSelect: (app.tunvio.data.music.YtChannelOption) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .adaptiveContentWidth(maxWidth = 640.dp)
-                .align(Alignment.CenterHorizontally)
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp + safeDrawingBottomPadding()),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.set_yt_channel), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        stringResource(R.string.set_yt_channel_sub),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            when {
-                isLoading -> Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            stringResource(R.string.set_yt_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                channels.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.set_yt_empty_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                stringResource(R.string.set_yt_empty_sub),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FilledTonalButton(onClick = onReload) {
-                                Text(stringResource(R.string.set_yt_retry))
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    Text(
-                        "Each channel keeps its own sync mirrors — switching re-mirrors cleanly instead of mixing libraries.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 12.dp),
-                    )
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(channels.size, key = { index ->
-                            val c = channels[index]
-                            "${c.channelId}|${c.authUserIndex}|${c.pageId}|${c.accountName}"
-                        }) { index ->
-                            val channel = channels[index]
-                            val isSelected = channel.channelId == selectedChannelId &&
-                                channel.authUserIndex == selectedAuthUser &&
-                                channel.pageId == selectedPageId
-                            Surface(
-                                onClick = {
-                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                    if (!isSelected) onSelect(channel)
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = isSelected,
-                                        onClick = { if (!isSelected) onSelect(channel) },
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            channel.accountName,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                        )
-                                        val detail = channel.channelHandle
-                                            ?: if (channel.channelId != null) stringResource(R.string.set_channel_generic) else stringResource(R.string.set_channel_default)
-                                        Text(
-                                            detail,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    if (isSelected) {
-                                        Text(
-                                            "Active",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onDismiss, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(R.string.common_done), fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun YouTubeLibraryVisibilitySheet(
-    playlists: List<app.tunvio.data.music.YouTubePlaylistSummary>,
-    hiddenIds: Set<String>,
-    onSetVisible: (String, Boolean) -> Unit,
-    onSetAllVisible: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val allShown = playlists.isNotEmpty() && playlists.all { it.id !in hiddenIds }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .adaptiveContentWidth(maxWidth = 640.dp)
-                .align(Alignment.CenterHorizontally)
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp + safeDrawingBottomPadding()),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.set_yt_shown_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Choose which account playlists appear in Tunvio",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        onSetAllVisible(!allShown)
-                    },
-                ) {
-                    Text(if (allShown) "Hide All" else "Show All", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            if (playlists.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(stringResource(R.string.set_yt_none), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(playlists.size, key = { playlists[it].id }) { index ->
-                        val playlist = playlists[index]
-                        val isShown = playlist.id !in hiddenIds
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                onSetVisible(playlist.id, !isShown)
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isShown) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isShown) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.QueueMusic,
-                                        contentDescription = null,
-                                        tint = if (isShown) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(playlist.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text(
-                                        playlist.trackCountText ?: playlist.author ?: "YouTube Music playlist",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Checkbox(
-                                    checked = isShown,
-                                    onCheckedChange = { checked -> onSetVisible(playlist.id, checked) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onDismiss, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(R.string.common_done), fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-/** Bottom sheet allowing user to select which specific playlists to mirror to YouTube Music. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SyncPlaylistsSheet(
-    playlists: List<app.tunvio.data.playlist.SavedPlaylist>,
-    syncedIds: Set<Long>?,
-    onToggleSync: (Long, Boolean) -> Unit,
-    onSelectAll: (Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val allSelected = playlists.isNotEmpty() && (syncedIds == null || (playlists.all { it.id in syncedIds } && syncedIds.isNotEmpty()))
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 8.dp)
-                    .size(width = 36.dp, height = 4.dp),
-            ) {}
-        },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .adaptiveContentWidth(maxWidth = 640.dp)
-                .align(Alignment.CenterHorizontally)
-                .statusBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp + safeDrawingBottomPadding()),
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Sync Playlists",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Choose which playlists mirror to YouTube Music",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                TextButton(
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                        onSelectAll(!allSelected)
-                    },
-                ) {
-                    Text(if (allSelected) "Deselect All" else "Select All", fontWeight = FontWeight.Bold)
-                }
-            }
-
-            if (playlists.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "No playlists in your library yet",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(playlists.size, key = { playlists[it].id }) { idx ->
-                        val playlist = playlists[idx]
-                        val isChecked = syncedIds == null || playlist.id in syncedIds
-                        Surface(
-                            onClick = {
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                onToggleSync(playlist.id, !isChecked)
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isChecked) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            if (isChecked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.QueueMusic,
-                                        contentDescription = null,
-                                        tint = if (isChecked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-
-                                Spacer(Modifier.width(14.dp))
-
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        playlist.title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        "${playlist.tracks.size} tracks",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                                        onToggleSync(playlist.id, checked)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Button(
-                onClick = onDismiss,
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Text(stringResource(R.string.common_done), fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-/**
- * Bottom sheet to pick from 8 experimental lyrics animation physics profiles.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LyricsProviderDialog(

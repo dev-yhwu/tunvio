@@ -102,10 +102,6 @@ class SettingsViewModel @Inject constructor(
     private val searchHistoryRepository: app.tunvio.data.search.SearchHistoryRepository,
     private val localMusicLibrary: app.tunvio.data.localmusic.LocalMusicLibrary,
     private val appDatabase: app.tunvio.data.local.db.AppDatabase,
-    private val ytAuthManager: app.tunvio.data.ytmusic.YtMusicAuthManager,
-    private val ytMusicSyncManager: app.tunvio.data.ytmusic.YtMusicSyncManager,
-    private val ytMusicPreferences: app.tunvio.data.ytmusic.YtMusicPreferences,
-    private val ytMusicLibraryManager: app.tunvio.data.ytmusic.YtMusicLibraryManager,
     private val downloadedTrackDao: app.tunvio.data.local.db.DownloadedTrackDao,
     private val podcastProgressStore: app.tunvio.data.podcast.PodcastProgressStore,
     private val appLocaleManager: app.tunvio.util.AppLocaleManager,
@@ -141,20 +137,9 @@ class SettingsViewModel @Inject constructor(
         .withSettingsFallback("Liked songs local sync preference", true)
         .stateIn(viewModelScope, SettingsSharing, true)
 
-    /** Whether a liked song is also marked as liked on YouTube Music. */
-    val likedSongsYouTubeSync: StateFlow<Boolean> = settingsPreferences.likedSongsYouTubeSync
-        .withSettingsFallback("Liked songs YouTube sync preference", true)
-        .stateIn(viewModelScope, SettingsSharing, true)
-
     fun setLikedSongsLocalSync(enabled: Boolean) {
         viewModelScope.launch {
             settingsPreferences.setLikedSongsLocalSync(enabled)
-        }
-    }
-
-    fun setLikedSongsYouTubeSync(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsPreferences.setLikedSongsYouTubeSync(enabled)
         }
     }
 
@@ -181,22 +166,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** YouTube Music account connection + playlist-sync state (§ YouTube Music). */
-    val ytConnection: StateFlow<app.tunvio.data.ytmusic.YtConnection> = ytAuthManager.connection
-    val ytSyncState: StateFlow<app.tunvio.data.ytmusic.YtSyncState> = ytMusicSyncManager.state
-    val ytSyncEnabled: StateFlow<Boolean> = ytMusicPreferences.syncEnabled
-        .withSettingsFallback("YouTube sync preference", false)
-        .stateIn(viewModelScope, SettingsSharing, false)
-    /** History sync defaults ON (see YtMusicPreferences.historySyncEnabled). */
-    val ytHistorySyncEnabled: StateFlow<Boolean> = ytMusicPreferences.historySyncEnabled
-        .withSettingsFallback("YouTube history sync preference", true)
-        .stateIn(viewModelScope, SettingsSharing, true)
-    val ytLastSyncAt: StateFlow<Long> = ytMusicPreferences.lastSyncAt
-        .withSettingsFallback("YouTube sync timestamp", 0L)
-        .stateIn(viewModelScope, SettingsSharing, 0L)
-    val syncedPlaylistIds: StateFlow<Set<Long>?> = ytMusicPreferences.syncedPlaylistIds
-        .withSettingsFallback("YouTube playlist selection", null)
-        .stateIn(viewModelScope, SettingsSharing, null)
     /**
      * Discord Rich Presence switch. Defaults ON (see
      * [app.tunvio.data.presence.DiscordPresencePreferences.enabled]).
@@ -215,14 +184,6 @@ class SettingsViewModel @Inject constructor(
             discordPresencePreferences.setEnabled(enabled)
         }
     }
-    val ytAccountPlaylists = ytMusicLibraryManager.accountPlaylists
-    val hiddenYtLibraryPlaylistIds: StateFlow<Set<String>> = ytMusicPreferences.hiddenLibraryPlaylistIds
-        .withSettingsFallback("YouTube library visibility", emptySet())
-        .stateIn(viewModelScope, SettingsSharing, emptySet())
-    private val _ytChannels = MutableStateFlow<List<app.tunvio.data.music.YtChannelOption>>(emptyList())
-    val ytChannels: StateFlow<List<app.tunvio.data.music.YtChannelOption>> = _ytChannels.asStateFlow()
-    private val _ytChannelsLoading = MutableStateFlow(false)
-    val ytChannelsLoading: StateFlow<Boolean> = _ytChannelsLoading.asStateFlow()
     val allPlaylists: StateFlow<List<app.tunvio.data.playlist.SavedPlaylist>> = playlistRepository.playlists
         .map { playlists -> playlists }
         .withSettingsFallback("playlists", emptyList())
@@ -784,7 +745,6 @@ class SettingsViewModel @Inject constructor(
             // Remove locally stored provider credentials; remote accounts and
             // their playlists/history are deliberately left untouched.
             spotifyPreferences.clearConnection()
-            runCatching { ytAuthManager.signOut() }
 
             // Preferences that live outside the shared DataStore are part of
             // the local reset too. Keep the export URI so user-created backup
@@ -1097,164 +1057,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setSubmitNowPlaying(enabled: Boolean) = launchSettingsAction("update Now Playing submission") { scrobblerPreferences.setSubmitNowPlaying(enabled) }
     fun setScrobblePercent(percent: Int) = launchSettingsAction("update the scrobble threshold") { scrobblerPreferences.setScrobblePercent(percent) }
-
-    // ── YouTube Music account ──
-
-    /** Sync only turns on with a connected account; flipping it on triggers
-     *  an immediate first mirror pass instead of waiting for the next tick. */
-    fun setYtSyncEnabled(enabled: Boolean) {
-        if (enabled && !ytConnection.value.isConnected) return
-        launchSettingsAction("update YouTube sync") {
-            ytMusicPreferences.setSyncEnabled(enabled)
-            if (enabled) runCatching { ytMusicSyncManager.syncNow("enabled") }
-        }
-    }
-
-    /** History sync only turns on with a connected account. Turning it off
-     *  stops new submissions and cancels pending sync work (handled by
-     *  YtMusicHistorySyncManager); the explicit choice itself is preserved
-     *  across disconnects by YtMusicPreferences. */
-    fun setYtHistorySyncEnabled(enabled: Boolean) {
-        if (enabled && !ytConnection.value.isConnected) return
-        launchSettingsAction("update YouTube history sync") {
-            ytMusicPreferences.setHistorySyncEnabled(enabled)
-        }
-    }
-
-    fun connectWithCookies(rawText: String, onComplete: ((Boolean, String?) -> Unit)? = null) {
-        viewModelScope.launch {
-            val normalized = try {
-                app.tunvio.data.ytmusic.CookieNormalizer.normalize(rawText)
-            } catch (e: Exception) {
-                onComplete?.invoke(false, e.message ?: "Invalid cookies. Make sure SAPISID is present.")
-                return@launch
-            }
-            try {
-                ytAuthManager.connect(normalized, "", null, null)
-                kotlinx.coroutines.withTimeoutOrNull(4_000L) { ytAuthManager.awaitLoadedConnection() }
-                runCatching { sessionPreferences.exitGuestMode() }
-                var info: app.tunvio.data.music.YtAccountInfo? = null
-                for ((attempt, waitMs) in longArrayOf(0L, 1_200L, 2_500L, 4_000L).withIndex()) {
-                    if (waitMs > 0L) kotlinx.coroutines.delay(waitMs)
-                    info = runCatching { innerTube.fetchAccountInfo() }.getOrNull()
-                    if (info != null) break
-                }
-                val displayName = info?.accountName?.takeIf { it.isNotBlank() } ?: "Google account"
-                if (info != null) {
-                    ytAuthManager.updateAccountIdentity(info.accountName, info.channelHandle, info.photoUrl)
-                }
-                viewModelScope.launch {
-                    runCatching { ytMusicSyncManager.syncNow("connected") }
-                }
-                _uiState.update { it.copy(toastMessage = "Connected as $displayName") }
-                onComplete?.invoke(true, null)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (e: Exception) {
-                onComplete?.invoke(false, e.localizedMessage ?: e.message ?: "Connection failed")
-            }
-        }
-    }
-
-    fun disconnectYouTube() {
-        launchSettingsAction("disconnect YouTube Music") {
-            ytMusicPreferences.setSyncEnabled(false)
-            _ytChannels.value = emptyList()
-            ytAuthManager.signOut()
-            _uiState.update { it.copy(toastMessage = appContext.getString(app.tunvio.R.string.toast_yt_off)) }
-        }
-    }
-
-    fun togglePlaylistSync(playlistId: Long, enabled: Boolean) {
-        launchSettingsAction("update playlist sync") {
-            val allIds = allPlaylists.value.map { it.id }
-            ytMusicPreferences.togglePlaylistSync(allIds, playlistId, enabled)
-            if (ytSyncEnabled.value) {
-                runCatching { ytMusicSyncManager.syncNow("selection_change") }
-            }
-        }
-    }
-
-    fun selectAllPlaylistsForSync(select: Boolean) {
-        launchSettingsAction("update playlist sync") {
-            val allIds = if (select) allPlaylists.value.map { it.id }.toSet() else emptySet()
-            ytMusicPreferences.setSyncedPlaylistIds(allIds)
-            if (ytSyncEnabled.value) {
-                runCatching { ytMusicSyncManager.syncNow("selection_change") }
-            }
-        }
-    }
-
-    fun setYtLibraryPlaylistVisible(playlistId: String, visible: Boolean) {
-        launchSettingsAction("update YouTube playlist visibility") {
-            ytMusicPreferences.setLibraryPlaylistVisible(playlistId, visible)
-        }
-    }
-
-    fun setAllYtLibraryPlaylistsVisible(visible: Boolean) {
-        launchSettingsAction("update YouTube playlist visibility") {
-            ytMusicPreferences.setAllLibraryPlaylistsVisible(
-                playlistIds = ytAccountPlaylists.value.mapTo(mutableSetOf()) { it.id },
-                visible = visible,
-            )
-        }
-    }
-
-    /** Lists every channel/profile switchable inside the signed-in session. */
-    fun loadYtChannels() {
-        if (_ytChannelsLoading.value) return
-        viewModelScope.launch {
-            if (!ytAuthManager.connection.value.isConnected) {
-                _ytChannels.value = emptyList()
-                return@launch
-            }
-            _ytChannelsLoading.value = true
-            try {
-                _ytChannels.value = innerTube.fetchAvailableChannels()
-                if (_ytChannels.value.isEmpty()) {
-                    _uiState.update { it.copy(toastMessage = appContext.getString(app.tunvio.R.string.toast_yt_channels_fail)) }
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                android.util.Log.e(SETTINGS_TAG, "Failed to load YouTube channels", error)
-                _uiState.update { it.copy(toastMessage = appContext.getString(app.tunvio.R.string.toast_yt_channels_fail)) }
-            } catch (error: LinkageError) {
-                _uiState.update { it.copy(toastMessage = appContext.getString(app.tunvio.R.string.toast_unsupported)) }
-            } finally {
-                _ytChannelsLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Switches the active YouTube channel inside the current session
-     * (cookies unchanged — the selection rides per-request). The library
-     * refreshes for the new channel and sync mirrors are kept per channel,
-     * so each channel re-mirrors cleanly instead of reconciling against
-     * another channel's playlists.
-     */
-    fun selectYtChannel(channel: app.tunvio.data.music.YtChannelOption) {
-        launchSettingsAction("switch YouTube channel") {
-            ytMusicPreferences.saveChannelSelection(
-                channel.channelId,
-                channel.authUserIndex,
-                channel.accountName,
-                channel.channelHandle,
-                channel.photoUrl,
-                channel.pageId,
-            )
-            _uiState.update { it.copy(toastMessage = appContext.getString(app.tunvio.R.string.toast_yt_switched, channel.accountName)) }
-            runCatching { ytMusicLibraryManager.refresh() }
-            if (ytSyncEnabled.value) {
-                runCatching { ytMusicSyncManager.syncNow("channel_switch") }
-            }
-        }
-    }
-
-    fun syncYouTubeNow() {
-        launchSettingsAction("sync YouTube Music") { ytMusicSyncManager.syncNow("manual") }
-    }
 
     fun dismissSessionKeyDialog() = _uiState.update { it.copy(showSessionKeyDialog = false, sessionKeyError = null) }
 

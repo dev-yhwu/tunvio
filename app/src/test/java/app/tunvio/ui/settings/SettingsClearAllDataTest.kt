@@ -17,8 +17,6 @@ import app.tunvio.playback.LoudnessSettings
 import app.tunvio.playback.MusicPlayer
 import app.tunvio.playback.MusicPlayerState
 import app.tunvio.playback.PlayableTrack
-import app.tunvio.data.ytmusic.YtConnection
-import app.tunvio.data.ytmusic.YtSyncState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -77,10 +75,6 @@ class SettingsClearAllDataTest {
     private val searchHistoryRepository = mockk<app.tunvio.data.search.SearchHistoryRepository>(relaxed = true)
     private val localMusicLibrary = mockk<app.tunvio.data.localmusic.LocalMusicLibrary>(relaxed = true)
     private val appDatabase = mockk<app.tunvio.data.local.db.AppDatabase>(relaxed = true)
-    private val ytAuthManager = mockk<app.tunvio.data.ytmusic.YtMusicAuthManager>(relaxed = true)
-    private val ytMusicSyncManager = mockk<app.tunvio.data.ytmusic.YtMusicSyncManager>(relaxed = true)
-    private val ytMusicPreferences = mockk<app.tunvio.data.ytmusic.YtMusicPreferences>(relaxed = true)
-    private val ytMusicLibraryManager = mockk<app.tunvio.data.ytmusic.YtMusicLibraryManager>(relaxed = true)
     private val downloadedTrackDao = mockk<app.tunvio.data.local.db.DownloadedTrackDao>(relaxed = true)
     private val podcastProgressStore = mockk<app.tunvio.data.podcast.PodcastProgressStore>(relaxed = true)
     private val appLocaleManager = mockk<app.tunvio.util.AppLocaleManager>(relaxed = true)
@@ -105,14 +99,6 @@ class SettingsClearAllDataTest {
         every { discordPresencePreferences.enabled } returns MutableStateFlow(true)
         every { equalizerPreferences.settings } returns MutableStateFlow(EqualizerSettings())
         every { loudnessPrefs.settings } returns MutableStateFlow(LoudnessSettings())
-        every { ytAuthManager.connection } returns MutableStateFlow(YtConnection.DISCONNECTED)
-        every { ytMusicSyncManager.state } returns MutableStateFlow(YtSyncState.Idle)
-        every { ytMusicPreferences.syncEnabled } returns MutableStateFlow(false)
-        every { ytMusicPreferences.historySyncEnabled } returns MutableStateFlow(true)
-        every { ytMusicPreferences.lastSyncAt } returns MutableStateFlow(0L)
-        every { ytMusicPreferences.syncedPlaylistIds } returns MutableStateFlow<Set<Long>?>(null)
-        every { ytMusicPreferences.hiddenLibraryPlaylistIds } returns MutableStateFlow(emptySet())
-        every { ytMusicLibraryManager.accountPlaylists } returns MutableStateFlow(emptyList())
         every { downloadedTrackDao.count() } returns MutableStateFlow(0)
         every { downloadedTrackDao.totalBytes() } returns MutableStateFlow<Long?>(0L)
         every { generateRepository.observeRecommendationExclusions() } returns
@@ -127,7 +113,6 @@ class SettingsClearAllDataTest {
         coEvery { autoEqController.clearAll() } coAnswers { order += "autoeq" }
         coEvery { loudnessPrefs.clearAll() } coAnswers { order += "loudness" }
         coEvery { spotifyPreferences.clearConnection() } coAnswers { order += "spotify" }
-        coEvery { ytAuthManager.signOut() } coAnswers { order += "youtube" }
         coEvery { discoverRepository.clearRecommendationExclusions() } coAnswers { order += "exclusions" }
         coEvery { podcastProgressStore.clear() } coAnswers { order += "podcast-progress" }
         coEvery { playlistRepository.clearAll() } coAnswers { order += "playlists" }
@@ -155,10 +140,6 @@ class SettingsClearAllDataTest {
             searchHistoryRepository = searchHistoryRepository,
             localMusicLibrary = localMusicLibrary,
             appDatabase = appDatabase,
-            ytAuthManager = ytAuthManager,
-            ytMusicSyncManager = ytMusicSyncManager,
-            ytMusicPreferences = ytMusicPreferences,
-            ytMusicLibraryManager = ytMusicLibraryManager,
             downloadedTrackDao = downloadedTrackDao,
             podcastProgressStore = podcastProgressStore,
             appLocaleManager = appLocaleManager,
@@ -209,7 +190,6 @@ class SettingsClearAllDataTest {
                 "podcast-progress",
                 "playlists",
                 "spotify",
-                "youtube",
                 "session",
             ).inOrder()
             assertThat(completed).isEqualTo(1)

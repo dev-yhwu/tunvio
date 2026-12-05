@@ -8,10 +8,8 @@ import app.tunvio.data.local.db.DownloadedTrackDao
 import app.tunvio.data.local.db.DownloadedTrackEntity
 import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.playlist.SavedPlaylist
-import app.tunvio.data.playlist.isYouTubeOnly
 import app.tunvio.data.search.SearchRepository
 import app.tunvio.data.search.SearchTab
-import app.tunvio.data.ytmusic.YtMusicLibraryManager
 import app.tunvio.data.generate.youtubeVideoIdOrNull
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -27,7 +25,6 @@ import javax.inject.Singleton
 class AndroidAutoMediaLibrary @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playlistRepository: PlaylistRepository,
-    private val ytMusicLibraryManager: YtMusicLibraryManager,
     private val downloadedTrackDao: DownloadedTrackDao,
     private val searchRepository: SearchRepository,
 ) {
@@ -37,10 +34,7 @@ class AndroidAutoMediaLibrary @Inject constructor(
             size > MAX_CACHED_SEARCHES
     }
     val playlistChanges: Flow<Unit>
-        get() = merge(
-            playlistRepository.changes,
-            ytMusicLibraryManager.playlists.map { },
-        )
+        get() = playlistRepository.changes
     val downloadChanges get() = downloadedTrackDao.getAll()
 
     suspend fun loadChildren(parentId: String, state: MusicPlayerState): List<MediaBrowserCompat.MediaItem> =
@@ -56,7 +50,7 @@ class AndroidAutoMediaLibrary @Inject constructor(
                 browsableItem(
                     mediaId = "$PLAYLIST_PREFIX${playlist.id}",
                     title = playlist.title,
-                    subtitle = if (playlist.isYouTubeOnly) "YouTube Music • ${trackCountLabel(trackCount)}" else trackCountLabel(trackCount),
+                    subtitle = trackCountLabel(trackCount),
                     iconUri = playlist.coverUri(),
                 )
             }
@@ -92,7 +86,7 @@ class AndroidAutoMediaLibrary @Inject constructor(
             browsableItem(
                 mediaId = "$PLAYLIST_PREFIX${playlist.id}",
                 title = playlist.title,
-                subtitle = if (playlist.isYouTubeOnly) "YouTube Music • ${trackCountLabel(count)}" else trackCountLabel(count),
+                subtitle = trackCountLabel(count),
                 iconUri = playlist.coverUri(),
             )
         }
@@ -161,25 +155,12 @@ class AndroidAutoMediaLibrary @Inject constructor(
         return true
     }
 
-    private suspend fun getMergedPlaylists(): List<SavedPlaylist> {
-        val local = runCatching { playlistRepository.getAll() }.getOrDefault(emptyList())
-        val remote = runCatching { ytMusicLibraryManager.playlists.value }.getOrDefault(emptyList())
-        val filteredRemote = remote.filterNot { r ->
-            local.any { l ->
-                (l.remotePlaylistId != null && l.remotePlaylistId.removePrefix("VL") == r.remotePlaylistId?.removePrefix("VL")) ||
-                l.title.equals(r.title, ignoreCase = true)
-            }
-        }
-        return (local + filteredRemote).distinctBy { it.id }.sortedByDescending { it.createdAtMillis }
-    }
+    private suspend fun getMergedPlaylists(): List<SavedPlaylist> =
+        runCatching { playlistRepository.getAll() }.getOrDefault(emptyList())
+            .distinctBy { it.id }.sortedByDescending { it.createdAtMillis }
 
-    private suspend fun resolvePlaylistWithTracks(playlistId: Long): SavedPlaylist? {
-        val local = runCatching { playlistRepository.getById(playlistId) }.getOrNull()
-        if (local != null && local.tracks.isNotEmpty()) {
-            return local
-        }
-        return runCatching { ytMusicLibraryManager.loadDetail(playlistId) }.getOrNull() ?: local
-    }
+    private suspend fun resolvePlaylistWithTracks(playlistId: Long): SavedPlaylist? =
+        runCatching { playlistRepository.getById(playlistId) }.getOrNull()
 
     private fun rootItems(state: MusicPlayerState): List<MediaBrowserCompat.MediaItem> = listOf(
         browsableItem(

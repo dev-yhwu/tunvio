@@ -16,8 +16,6 @@ import app.tunvio.data.music.StreamApi
 import app.tunvio.data.music.YouTubeMusicTrack
 import app.tunvio.data.repository.HomeRepository
 import app.tunvio.data.repository.RelatedGraphRepository
-import app.tunvio.data.ytmusic.YtConnection
-import app.tunvio.data.ytmusic.YtMusicAuthManager
 import app.tunvio.playback.MusicPlayer
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -49,7 +47,6 @@ class FeedViewModelChipsAndPaginationTest {
     private val musicPlayer: MusicPlayer = mockk(relaxed = true)
     private val innerTube: StreamApi = mockk(relaxed = true)
     private val relatedGraph: RelatedGraphRepository = mockk(relaxed = true)
-    private val ytAuth: YtMusicAuthManager = mockk(relaxed = true)
     private val homeRepository: HomeRepository = mockk(relaxed = true)
     private val discoverRepository: DiscoverRepository = mockk(relaxed = true)
     private val genresRepository: GenresRepository = mockk(relaxed = true)
@@ -79,8 +76,6 @@ class FeedViewModelChipsAndPaginationTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        coEvery { ytAuth.connection } returns MutableStateFlow(YtConnection())
-        coEvery { ytAuth.awaitLoadedConnection() } returns YtConnection()
         coEvery { sessionPreferences.session } returns MutableStateFlow(SessionData(username = "test_user"))
         coEvery { settingsPreferences.settings } returns MutableStateFlow(mockk(relaxed = true))
         coEvery { context.getString(any()) } returns "An error occurred"
@@ -101,7 +96,6 @@ class FeedViewModelChipsAndPaginationTest {
             musicPlayer,
             innerTube,
             relatedGraph,
-            ytAuth,
             homeRepository,
             discoverRepository,
             genresRepository,
