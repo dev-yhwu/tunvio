@@ -93,6 +93,14 @@ data class FeedData(
     val hasYtRecommendations: Boolean = false,
     val hasYtMixes: Boolean = false,
     val hasPersonalContent: Boolean = false,
+    /** True when the device holds real local signals (Room play stats
+     *  and/or liked/saved tracks). Drives the personal-first Home order:
+     *  generic browse shelves may not lead the page once this is set. */
+    val hasLocalSignals: Boolean = false,
+    /** Normalised artist keys built only from on-device data (play
+     *  stats, liked/saved library, taste affinity). Used to decide which
+     *  generic browse shelves overlap his taste at all. */
+    val personalArtistKeys: Set<String> = emptySet(),
     val tasteTags: List<String> = emptyList(),
     val nativeShelves: List<HomeShelf> = emptyList(),
     val homeChips: List<HomeChip> = emptyList(),
@@ -226,6 +234,13 @@ class FeedRepository @Inject constructor(
             runCatching { songPlayStatsRepository.mostPlayedSince(days = 90, limit = 100) }
                 .getOrDefault(emptyList())
         }
+        // Actual recency (lastPlayedAt order) for "Jump back in": the
+        // most-played list above is a taste signal, but Jump back in
+        // promises *recently played*, which only this query knows.
+        val localRecentDef = async(Dispatchers.IO) {
+            runCatching { songPlayStatsRepository.recentlyPlayed(limit = 20) }
+                .getOrDefault(emptyList())
+        }
         // Real Last.fm albums for the taste â€” fetched up-front in parallel.
         // Never derive albums from per-track `album` strings here: those are
         // usually just the single name and open a whole different record.
@@ -279,6 +294,35 @@ class FeedRepository @Inject constructor(
             }
             val max = raw.values.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
             raw.mapValues { (_, value) -> (value / max).coerceIn(0.0, 1.0) }
+        }
+
+        // Personal-first Home (v1.14.0): the signals that decide whether
+        // the generic locale browse may lead the page at all. Everything
+        // here is on-device data — play stats and the local library —
+        // plus the taste profile's own affinity keys when it has any.
+        val hasLocalSignals = localStats.isNotEmpty() || localLibrary.isNotEmpty()
+        // His most-played artists by the same listening weight as the
+        // affinity map, strongest first, display names preserved.
+        val localTopArtistNames = run {
+            val weights = mutableMapOf<String, Double>()
+            val display = mutableMapOf<String, String>()
+            localStats.forEach { stat ->
+                val weight = stat.playCount.toDouble() + stat.totalPlayTimeMs / 60_000.0
+                if (weight <= 0.0) return@forEach
+                ArtistHelper.splitArtists(stat.artist).forEach { name ->
+                    val key = name.trim().lowercase()
+                    if (key.isBlank()) return@forEach
+                    weights[key] = (weights[key] ?: 0.0) + weight
+                    display.putIfAbsent(key, name.trim())
+                }
+            }
+            weights.entries.sortedByDescending { it.value }.mapNotNull { display[it.key] }
+        }
+        val personalArtistKeys = buildSet {
+            addAll(localAffinity.keys)
+            addAll(localTopArtistNames.map { it.lowercase() })
+            localLibrary.forEach { track -> addAll(HomePersonalization.artistKeysOf(track.artist)) }
+            tasteProfile?.artistAffinity?.keys?.let { addAll(it) }
         }
 
         // Connected: personal mixes + taste signals + related artists lead.
@@ -379,7 +423,9 @@ class FeedRepository @Inject constructor(
             ytAccountName = null,
             userName = username,
             hasYtRecommendations = false,
-            hasPersonalContent = tasteProfile?.hasPersonalSignals == true || ytLikedSongs.isNotEmpty() || ytRecentSongs.isNotEmpty() || localTopTracks.isNotEmpty(),
+            hasPersonalContent = tasteProfile?.hasPersonalSignals == true || ytLikedSongs.isNotEmpty() || ytRecentSongs.isNotEmpty() || localTopTracks.isNotEmpty() || hasLocalSignals,
+            hasLocalSignals = hasLocalSignals,
+            personalArtistKeys = personalArtistKeys,
             nativeShelves = nativeShelves.ifEmpty { previous?.nativeShelves.orEmpty() },
             homeChips = homeChips.ifEmpty { previous?.homeChips.orEmpty() },
             homeContinuationToken = homeContinuationToken ?: previous?.homeContinuationToken,
@@ -444,6 +490,7 @@ class FeedRepository @Inject constructor(
 
         val knownArtists = buildSet {
             addAll(affinity.keys)
+            addAll(localAffinity.keys)
             addAll((ytLikedSongs + ytRecentSongs).flatMap { ArtistHelper.splitArtists(it.artist) }.map { it.trim().lowercase() })
             addAll(recentTracks.flatMap { ArtistHelper.splitArtists(it.artist.displayName) }.map { it.trim().lowercase() })
         }
@@ -461,13 +508,25 @@ class FeedRepository @Inject constructor(
             regularPicks.flatMap { ArtistHelper.splitArtists(it.artist) })
             .filter { it.isNotBlank() && !it.equals("Unknown artist", ignoreCase = true) }
             .map { it.lowercase() }.distinct()
-        val artistRanks = tasteArtists.withIndex().associate { it.value to it.index }
-        val matchedReleases = if (artistRanks.isEmpty()) releaseCandidates else releaseCandidates
+        // Local play-stat artists rank ahead of every other source: a
+        // release by an artist he actually plays must win the shelf.
+        val rankedArtistNames = (localTopArtistNames.map { it.lowercase() } + tasteArtists).distinct()
+        val artistRanks = rankedArtistNames.withIndex().associate { it.value to it.index }
+        // No rankable artists at all → nothing is "matched"; the raw
+        // fallback decision belongs to resolveNewReleases, which hides
+        // the shelf for users with local signals instead of passing the
+        // unranked regional list off as matched.
+        val matchedReleases = if (artistRanks.isEmpty()) emptyList() else releaseCandidates
             .mapNotNull { release ->
                 val rank = ArtistHelper.splitArtists(release.author).mapNotNull { artistRanks[it.lowercase()] }.minOrNull()
                 rank?.let { release to it }
             }.sortedBy { it.second }.map { it.first }.distinctBy { it.id }.take(15)
         val topArtistNames = buildList {
+            // His real most-played artists (Room stats) lead the set, so
+            // "Your top artists" is his — not whoever the anonymous home
+            // songs happen to feature. The distinct/take(8) below keeps
+            // them at the front of the cut.
+            addAll(localTopArtistNames)
             repeat(maxOf(ytArtistNames.size, listeningArtists.size).coerceAtMost(8)) { index ->
                 ytArtistNames.getOrNull(index)?.let { add(it) }
                 listeningArtists.getOrNull(index)?.let { add(it) }
@@ -507,9 +566,12 @@ class FeedRepository @Inject constructor(
             }
         }.awaitAll()
 
-        val newReleases = (matchedReleases.ifEmpty { releaseCandidates })
-            .ifEmpty { previous?.newReleases.orEmpty() }
-            .distinctBy { it.id }.take(15)
+        val newReleases = HomePersonalization.resolveNewReleases(
+            matched = matchedReleases,
+            rawCandidates = releaseCandidates,
+            previous = previous?.newReleases.orEmpty(),
+            hasLocalSignals = hasLocalSignals,
+        ).distinctBy { it.id }.take(15)
 
         val familiarIds = (ytLikedSongs + ytRecentSongs + regularPicks).mapTo(mutableSetOf()) { it.videoId }
         val freshPool = (discoveryTracks + charts + homeSongs + ytQuickPicks)
@@ -595,7 +657,21 @@ class FeedRepository @Inject constructor(
                 url = it.url,
             )
         }
-        val jumpCandidates = (blend(ytJumpCandidates, lastFmJumpCandidates) + localJumpCandidates)
+        // Real recency from Room play stats (lastPlayedAt order) leads
+        // "Jump back in": these are the tracks he actually played most
+        // recently on this device, ahead of liked/saved stand-ins.
+        val statsJumpCandidates = localRecentDef.await()
+            .filter { !it.videoId.isNullOrBlank() && it.title.isNotBlank() }
+            .map {
+                RecentTrack(
+                    name = it.title,
+                    artist = ArtistRef(name = ArtistHelper.primaryArtist(it.artist)),
+                    album = ArtistRef(name = ""),
+                    image = it.artworkUrl?.let { url -> listOf(ImageDto(url, "extralarge")) }.orEmpty(),
+                    url = "https://www.youtube.com/watch?v=${it.videoId}",
+                )
+            }
+        val jumpCandidates = (statsJumpCandidates + blend(ytJumpCandidates, lastFmJumpCandidates) + localJumpCandidates)
             .distinctBy { it.artist.displayName.trim().lowercase() to it.name.trim().lowercase() }
         val jumpBackIn = diversify(jumpCandidates, { it.artist.displayName }, maxPerArtist = 2).take(15)
 
@@ -854,7 +930,9 @@ class FeedRepository @Inject constructor(
             userName = username?.takeIf { it.isNotBlank() },
             hasYtRecommendations = false,
             hasYtMixes = false,
-            hasPersonalContent = hasPersonalContent,
+            hasPersonalContent = hasPersonalContent || hasLocalSignals,
+            hasLocalSignals = hasLocalSignals,
+            personalArtistKeys = personalArtistKeys,
             tasteTags = tasteTags,
             nativeShelves = nativeShelves,
             homeChips = homeChips,

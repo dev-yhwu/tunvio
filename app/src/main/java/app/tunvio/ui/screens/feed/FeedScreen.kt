@@ -135,6 +135,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import app.tunvio.data.feed.FeedAlbum
 import app.tunvio.data.feed.FeedArtist
+import app.tunvio.data.feed.HomePersonalization
 import app.tunvio.data.feed.FeedQuickTile
 import app.tunvio.data.feed.FeedSpotlight
 import app.tunvio.util.ArtistHelper
@@ -499,8 +500,18 @@ fun FeedScreen(
                     }
                 }
 
-                val visibleNativeShelves = remember(state.feedData.nativeShelves, ytHidden, ytOrder) {
-                    state.feedData.nativeShelves
+                // Personal-first Home (v1.14.0): once the device holds
+                // any local signal (play stats / library), his own
+                // sections lead the page and the anonymous browse moves
+                // below them, keeping only shelves whose real artists
+                // overlap his. No signals → today's order, untouched.
+                val personalFirst = state.feedData.hasLocalSignals
+
+                val visibleNativeShelves = remember(
+                    state.feedData.nativeShelves, ytHidden, ytOrder,
+                    state.feedData.hasLocalSignals, state.feedData.personalArtistKeys,
+                ) {
+                    val processed = state.feedData.nativeShelves
                         .filter { shelf -> !isTitleHidden(shelf.title) && shelf.items.isNotEmpty() }
                         .let { list ->
                             if (ytOrder.isEmpty()) list
@@ -524,6 +535,53 @@ fun FeedScreen(
                                 })
                             }
                         }
+                    HomePersonalization.visibleNativeShelves(
+                        shelves = processed,
+                        personalArtistKeys = state.feedData.personalArtistKeys,
+                        hasPersonalSignals = state.feedData.hasLocalSignals,
+                    )
+                }
+
+                // Continuation shelves get the same overlap rule when
+                // personal-first is on, so a regional shelf cannot sneak
+                // back in at the bottom of the page either.
+                val visiblePagedShelves = remember(
+                    state.pagedShelves, personalFirst, state.feedData.personalArtistKeys,
+                ) {
+                    if (!personalFirst) {
+                        state.pagedShelves
+                    } else {
+                        state.pagedShelves.filter { shelf ->
+                            HomePersonalization.shelfOverlapsPersonalArtists(
+                                shelf, state.feedData.personalArtistKeys,
+                            )
+                        }
+                    }
+                }
+
+                // Native browse emission, shared by both positions: its
+                // historical slot (cold start) and below the personal
+                // sections (personal-first). Exactly one call site runs
+                // per composition.
+                val emitNativeShelves: LazyListScope.() -> Unit = {
+                    for ((shelfIndex, shelf) in visibleNativeShelves.withIndex()) {
+                        item(key = "native_shelf_${shelfIndex}_${shelf.title}") {
+                            HomeShelfCard(
+                                shelf = shelf,
+                                onPlayTrack = { track, title -> viewModel.playTrack(track, title) },
+                                onPlayTracksQueue = { tracks, idx, title -> viewModel.playTracksQueue(tracks, idx, title) },
+                                onShuffleTracksQueue = { tracks, title -> viewModel.shuffleTracksQueue(tracks, title) },
+                                onOpenFeedPlaylist = onOpenFeedPlaylist,
+                                onOpenAlbum = { title, artist, id -> artistAlbumNavigator.openAlbum(title, artist, id) },
+                                onTrackLongClick = { tray -> miniTrayTrack = tray },
+                                onPlayPlaylist = viewModel::playPlaylistSummary,
+                                onTrackMenu = { menuTrack = it },
+                                onOpenPodcastShow = onOpenPodcastShow,
+                                onPlayPodcastEpisode = { ep, q, title -> viewModel.playPodcastEpisode(ep, q, title) },
+                                onHeaderLongClick = { title -> sectionMenuTarget = "yt:$title" to title },
+                            )
+                        }
+                    }
                 }
 
                 LazyColumn(
@@ -722,26 +780,14 @@ fun FeedScreen(
                                 }
                             }
                         }
-                    } else {
-                        // Native YouTube Music shelves (filtered & ordered via Settings → Home sections → YouTube Music Selection)
-                        for ((shelfIndex, shelf) in visibleNativeShelves.withIndex()) {
-                            item(key = "native_shelf_${shelfIndex}_${shelf.title}") {
-                                HomeShelfCard(
-                                    shelf = shelf,
-                                    onPlayTrack = { track, title -> viewModel.playTrack(track, title) },
-                                    onPlayTracksQueue = { tracks, idx, title -> viewModel.playTracksQueue(tracks, idx, title) },
-                                    onShuffleTracksQueue = { tracks, title -> viewModel.shuffleTracksQueue(tracks, title) },
-                                    onOpenFeedPlaylist = onOpenFeedPlaylist,
-                                    onOpenAlbum = { title, artist, id -> artistAlbumNavigator.openAlbum(title, artist, id) },
-                                    onTrackLongClick = { tray -> miniTrayTrack = tray },
-                                    onPlayPlaylist = viewModel::playPlaylistSummary,
-                                    onTrackMenu = { menuTrack = it },
-                                    onOpenPodcastShow = onOpenPodcastShow,
-                                    onPlayPodcastEpisode = { ep, q, title -> viewModel.playPodcastEpisode(ep, q, title) },
-                                    onHeaderLongClick = { title -> sectionMenuTarget = "yt:$title" to title },
-                                )
-                            }
-                        }
+                    } else if (!personalFirst) {
+                        // Cold start (no local signals): native YouTube
+                        // Music shelves keep their historical position
+                        // above the synthetic sections — the browse is
+                        // all a fresh install has. Personal-first moves
+                        // them below the personal sections instead (see
+                        // the second emitNativeShelves call further down).
+                        emitNativeShelves()
                     }
 
                     if (showSynthetic && isSectionVisible(HomeSection.QUICK_PICKS) && !isTitleHidden("Quick picks") && state.feedData.quickPicks.isNotEmpty()) {
@@ -1154,6 +1200,14 @@ fun FeedScreen(
                         }
                     }
 
+                    if (showSynthetic && !state.isChipActive && personalFirst) {
+                        // Personal-first: the (overlap-filtered) native
+                        // browse shelves sit below every personal section
+                        // — Quick picks, Because you listen to, Jump back
+                        // in, mixes, top artists, heavy rotation, albums.
+                        emitNativeShelves()
+                    }
+
                     if (showSynthetic && isSectionVisible(HomeSection.CHARTS) && state.feedData.charts.isNotEmpty()) {
                         item(key = "trending_charts") {
                             Surface(
@@ -1279,7 +1333,7 @@ fun FeedScreen(
                     }
 
                     if (!state.isChipActive) {
-                        for ((shelfIndex, shelf) in state.pagedShelves.withIndex()) {
+                        for ((shelfIndex, shelf) in visiblePagedShelves.withIndex()) {
                             if (shelf.items.isEmpty() || isTitleHidden(shelf.title)) continue
                             item(key = "paged_shelf_${shelfIndex}_${shelf.title}") {
                                 HomeShelfCard(
