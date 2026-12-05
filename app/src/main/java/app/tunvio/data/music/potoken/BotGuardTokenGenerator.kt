@@ -37,6 +37,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class PoTokenResult(
     val playerToken: String,
     val sessionToken: String,
+    /**
+     * Which minter engine generation produced these tokens. A stream that
+     * carries a token reports its generation back on rejection so the exact
+     * minter that produced a refused token can be discarded — and only that
+     * one, never a healthy successor.
+     */
+    val generation: Int = 0,
 )
 
 /**
@@ -109,6 +116,9 @@ object BotGuardTokenGenerator {
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
+        // Whole-call cap on top of the socket timeouts: a slow-dripping
+        // jnn endpoint must not hold a mint open past the warm budget.
+        .callTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val mutex = Mutex()
@@ -118,6 +128,13 @@ object BotGuardTokenGenerator {
     private var cachedSessionToken: String? = null
     private var engineReady = false
     private var permanentlyBroken = false
+
+    /** Number of the currently installed minter engine; 0 = none installed yet. */
+    @Volatile private var engineGeneration = 0
+
+    /** Generations already discarded after a token rejection; replays are no-ops. */
+    private val rejectedGenerations = Collections.synchronizedSet(LinkedHashSet<Int>())
+    private const val MAX_REJECTED_GENERATIONS = 32
 
     private val playerTokenCache = LruCache<String, String>(200)
 
@@ -152,7 +169,11 @@ object BotGuardTokenGenerator {
                 val cachedPlayer = playerTokenCache.get(videoId)
                 val sessionToken = cachedSessionToken
                 if (cachedPlayer != null && sessionToken != null) {
-                    return PoTokenResult(playerToken = cachedPlayer, sessionToken = sessionToken)
+                    return PoTokenResult(
+                        playerToken = cachedPlayer,
+                        sessionToken = sessionToken,
+                        generation = engineGeneration,
+                    )
                 }
             }
         }
@@ -197,7 +218,44 @@ object BotGuardTokenGenerator {
             Log.w(TAG, "Mint failed on existing engine; retrying with fresh engine", e)
             return mintTokenInternal(ctx, videoId, sessionId, forceNewEngine = true)
         }
-        return PoTokenResult(playerToken = playerTok, sessionToken = sessionTok)
+        return PoTokenResult(
+            playerToken = playerTok,
+            sessionToken = sessionTok,
+            generation = engineGeneration,
+        )
+    }
+
+    /**
+     * Player-side verdict that a token minted by [generation] was refused
+     * (HTTP 403 on the stream that carried it). Discards that minter so the
+     * next mint builds a fresh engine instead of re-serving tokens from the
+     * refused one. A report about an old generation never touches the
+     * current minter, and a duplicate report is a no-op.
+     *
+     * Callable from any thread: the state teardown is posted to the main
+     * thread (the same discipline [BotGuardEngine.close] uses for its own
+     * teardown) and re-checks the generation before touching anything.
+     */
+    fun reportTokenRejected(generation: Int) {
+        if (generation <= 0) return
+        synchronized(rejectedGenerations) {
+            if (!rejectedGenerations.add(generation)) return
+            while (rejectedGenerations.size > MAX_REJECTED_GENERATIONS) {
+                rejectedGenerations.remove(rejectedGenerations.first())
+            }
+        }
+        if (generation != engineGeneration) return
+        mainHandler.post {
+            if (generation != engineGeneration) return@post
+            val stale = engine
+            engine = null
+            engineSessionId = null
+            cachedSessionToken = null
+            engineReady = false
+            playerTokenCache.evictAll()
+            stale?.close()
+            Log.w(TAG, "PO-token minter generation $generation discarded after a token rejection")
+        }
     }
 
     private suspend fun getOrCreateEngine(
@@ -231,6 +289,7 @@ object BotGuardTokenGenerator {
                 engineSessionId = sessionId
                 cachedSessionToken = newSessionToken
                 engineReady = true
+                engineGeneration += 1
                 consecutiveBootstrapFailures.set(0)
                 bootstrapCooldownUntilMs = 0L
                 cooldownNotified = false

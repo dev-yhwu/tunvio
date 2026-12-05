@@ -5,23 +5,59 @@ import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.net.Inet4Address
-import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
- * Custom DNS resolver designed for Realme UI / ColorOS and Indian carriers where IPv6 (AAAA)
- * connections frequently blackhole or time out, and ISP DNS resolvers intermittently drop InnerTube queries.
+ * DNS resolver for Realme UI / ColorOS and Indian carriers, where IPv6 (AAAA)
+ * connections on SOME networks blackhole or time out, and ISP DNS resolvers
+ * intermittently drop InnerTube queries.
  *
- * 1) Queries system DNS and prioritizes IPv4 (Inet4Address) ahead of IPv6 (Inet6Address).
- * 2) Automatically falls back to DNS-over-HTTPS (https://1.1.1.1/dns-query and https://dns.google/resolve)
- *    if system DNS throws UnknownHostException, times out, or fails.
+ * Address-family policy is learned per network instead of forced globally
+ * (see [orderDnsResults]): lookups keep the system order until an actual
+ * IPv6 connect failure to a googlevideo host is observed on the current
+ * network ([noteIpv6ConnectFailure], fed by the shared client's event
+ * listener) — only then does that network latch to IPv4-first. Forcing IPv4
+ * everywhere was the mirror-image failure on IPv6-leaning carriers. A minted
+ * stream URL's `ip` family pin ([noteStreamAddressFamily]) outranks the
+ * latch for googlevideo hosts.
+ *
+ * Falls back to DNS-over-HTTPS (https://1.1.1.1/dns-query and
+ * https://dns.google/resolve) if system DNS throws UnknownHostException,
+ * times out, or fails.
  */
 class Ipv4FirstDnsResolver(
     private val bootstrapClient: OkHttpClient? = null,
+    private val networkIdentityProvider: () -> String = { "" },
 ) : Dns {
+
+    /** Network identities whose IPv6 path to googlevideo has failed once. */
+    private val ipv4LatchedNetworks = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Family pinned by the most recently minted stream URL, and the network it was minted on. */
+    @Volatile private var pinnedFamily: AddressFamily? = null
+    @Volatile private var pinnedFamilyNetwork: String? = null
+
+    /**
+     * Records an observed IPv6 connect failure. Only googlevideo failures
+     * latch: they are the playback-critical route, and one blackholed IPv6
+     * path on a carrier is a property of the network, not of one host.
+     */
+    internal fun noteIpv6ConnectFailure(hostname: String) {
+        if (!isGoogleVideoHost(hostname)) return
+        val identity = networkIdentityProvider()
+        if (identity.isBlank()) return
+        if (ipv4LatchedNetworks.add(identity)) {
+            Log.i(TAG, "IPv6 connect to $hostname failed; latching network to IPv4-first")
+        }
+    }
+
+    /** Pins googlevideo lookups to the family of the latest minted stream URL on this network. */
+    internal fun noteStreamAddressFamily(family: AddressFamily?) {
+        pinnedFamily = family
+        pinnedFamilyNetwork = if (family != null) networkIdentityProvider() else null
+    }
 
     private val dohClient: OkHttpClient by lazy {
         val builder = bootstrapClient?.newBuilder() ?: OkHttpClient.Builder()
@@ -41,19 +77,20 @@ class Ipv4FirstDnsResolver(
     // every NEW connection and this app touches many hosts (googlevideo
     // subdomains change per redirect), so without a cache a slow/flaky
     // carrier DNS — or worse, the serial DoH fallback chain — was paid
-    // again and again inside a single screen load.
+    // again and again inside a single screen load. The cache holds the RAW
+    // system order; the family policy is applied per lookup so a latch or
+    // pin learned mid-TTL takes effect immediately.
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
 
     override fun lookup(hostname: String): List<InetAddress> {
         cache[hostname]?.let { (addresses, atMs) ->
-            if (System.currentTimeMillis() - atMs < CACHE_TTL_MS) return addresses
+            if (System.currentTimeMillis() - atMs < CACHE_TTL_MS) return orderFor(hostname, addresses)
         }
         try {
             val systemAddresses = Dns.SYSTEM.lookup(hostname)
             if (systemAddresses.isNotEmpty()) {
-                return sortIpv4First(systemAddresses).also {
-                    cache[hostname] = it to System.currentTimeMillis()
-                }
+                cache[hostname] = systemAddresses to System.currentTimeMillis()
+                return orderFor(hostname, systemAddresses)
             }
         } catch (e: Exception) {
             Log.w(TAG, "System DNS lookup failed for $hostname (${e.message}), falling back to DoH")
@@ -61,16 +98,21 @@ class Ipv4FirstDnsResolver(
 
         val dohResults = resolveDoh(hostname)
         if (dohResults.isNotEmpty()) {
-            return sortIpv4First(dohResults).also {
-                cache[hostname] = it to System.currentTimeMillis()
-            }
+            cache[hostname] = dohResults to System.currentTimeMillis()
+            return orderFor(hostname, dohResults)
         }
 
         throw UnknownHostException("Unable to resolve host '$hostname' via system DNS or DoH fallback")
     }
 
-    private fun sortIpv4First(addresses: List<InetAddress>): List<InetAddress> {
-        return addresses.sortedWith(compareBy { if (it is Inet4Address) 0 else 1 })
+    private fun orderFor(hostname: String, addresses: List<InetAddress>): List<InetAddress> {
+        val identity = networkIdentityProvider()
+        return orderDnsResults(
+            hostname = hostname,
+            addresses = addresses,
+            ipv4LatchedForNetwork = identity.isNotBlank() && identity in ipv4LatchedNetworks,
+            pinnedFamily = pinnedFamily.takeIf { pinnedFamilyNetwork == identity },
+        )
     }
 
     private fun resolveDoh(hostname: String): List<InetAddress> {

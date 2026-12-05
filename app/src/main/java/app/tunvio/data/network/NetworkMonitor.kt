@@ -38,6 +38,25 @@ class NetworkMonitor @Inject constructor(
     }.getOrDefault(false)
 
     /**
+     * Stable identity of the currently active network, built from its link
+     * properties (interface, addresses, DNS servers). Two moments on the
+     * same Wi-Fi or the same mobile APN produce the same string; switching
+     * networks changes it. Stream resolution keys its caches by this value
+     * because a signed URL minted on one network's route is not valid
+     * currency on another's.
+     */
+    fun currentNetworkIdentity(): String = runCatching {
+        val cm = connectivityManager ?: return@runCatching IDENTITY_UNKNOWN
+        val network = cm.activeNetwork ?: return@runCatching IDENTITY_OFFLINE
+        val props = cm.getLinkProperties(network) ?: return@runCatching IDENTITY_UNKNOWN
+        buildString {
+            append(props.interfaceName ?: "net")
+            props.linkAddresses.forEach { link -> append('|').append(link.address?.hostAddress) }
+            props.dnsServers.forEach { dns -> append('|').append(dns.hostAddress) }
+        }
+    }.getOrDefault(IDENTITY_UNKNOWN)
+
+    /**
      * Synchronous check on whether the active network is cellular/metered mobile data.
      */
     fun isOnCellular(): Boolean = runCatching {
@@ -95,4 +114,9 @@ class NetworkMonitor @Inject constructor(
             started = SharingStarted.Eagerly,
             initialValue = isCurrentlyConnected(),
         )
+
+    private companion object {
+        const val IDENTITY_UNKNOWN = "unknown"
+        const val IDENTITY_OFFLINE = "offline"
+    }
 }

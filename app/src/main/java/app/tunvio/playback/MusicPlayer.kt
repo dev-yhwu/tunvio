@@ -751,6 +751,12 @@ class MusicPlayer @Inject constructor(
             }
             .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            // Whole-call cap per chunk request: the read timeout alone lets
+            // a slow-drip googlevideo response (a byte every few seconds)
+            // hang a chunk forever. 20 s is over twice the read timeout and
+            // still passes a 1 MB chunk at ~400 kbit/s; a killed chunk is
+            // retried on a freshly minted URL by the chunk refresher.
+            .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -1364,7 +1370,15 @@ class MusicPlayer @Inject constructor(
                 if (rejectedYouTubeCandidate == null || httpStatus == 403 || httpStatus == 416) {
                     innerTube.invalidateCache(videoId)
                 }
-                innerTube.reportPlaybackFailure(videoId, rejectedYouTubeCandidate)
+                // Pass the status through so the resolver can tell a refused
+                // client (403/404/410/416 — bench it) from a network or
+                // server failure (no bench). No HTTP response at all is the
+                // explicit NONE sentinel, not a missing argument.
+                innerTube.reportPlaybackFailure(
+                    videoId,
+                    rejectedYouTubeCandidate,
+                    httpStatus ?: app.tunvio.data.music.PLAYBACK_HTTP_STATUS_NONE,
+                )
                 currentTrack?.playbackIdentity()?.takeIf { it.youtubeVideoId == videoId }?.let { identity ->
                     streamResolver.cache.invalidate(identity)
                 }

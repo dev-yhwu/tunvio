@@ -41,6 +41,7 @@ object NetworkModule {
     fun provideOkHttpClient(
         @ApplicationContext context: Context,
         rateGuard: LastFmRateGuard,
+        networkMonitor: app.tunvio.data.network.NetworkMonitor,
     ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
             // Release logging still formats every request and writes logcat
@@ -63,13 +64,26 @@ object NetworkModule {
         val cacheDir = File(context.cacheDir, "lfm_http_cache")
         val cache = Cache(cacheDir, HTTP_CACHE_SIZE)
 
+        // One resolver instance for the whole transport: the event listener
+        // teaches it (per-network IPv4 latch), and StreamApi reads its DNS
+        // back off this client to pin minted stream families into it.
+        val dnsResolver = app.tunvio.data.network.Ipv4FirstDnsResolver(
+            networkIdentityProvider = { networkMonitor.currentNetworkIdentity() },
+        )
+
         return OkHttpClient.Builder()
             .dispatcher(dispatcher)
             .cache(cache)
             .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
-            .dns(app.tunvio.data.network.Ipv4FirstDnsResolver())
+            // Whole-call backstop: the socket timeouts alone let a slow-drip
+            // response hang a call indefinitely (a byte every few seconds
+            // resets the read timeout forever). Playback paths set tighter
+            // per-call caps, which take precedence over this.
+            .callTimeout(30, TimeUnit.SECONDS)
+            .dns(dnsResolver)
+            .eventListenerFactory { app.tunvio.data.network.PlaybackNetworkEventListener(dnsResolver) }
             .retryOnConnectionFailure(true)
             .addInterceptor(TrafficPriorityInterceptor())
             .addInterceptor { chain ->

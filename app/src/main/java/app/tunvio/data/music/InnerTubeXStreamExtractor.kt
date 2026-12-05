@@ -445,9 +445,11 @@ class InnerTubeXStreamExtractor @Inject constructor() {
     private companion object {
         const val TAG = "InnerTubeXStreamExtractor"
         const val UNKNOWN_STREAM_EXPIRY_TTL_MS = 5 * 60 * 1_000L
-        /** Long enough to outlast the song it failed on: at 60 s a client that
-         *  died a minute in was allowed straight back for the retry. */
-        const val CLIENT_FAILURE_COOLDOWN_MS = 5 * 60_000L
+        /** Long enough to outlast the song it failed on plus its retry: at
+         *  60 s a client that died a minute in was allowed straight back.
+         *  Matches StreamApi's bench window so both layers agree on how long
+         *  a refused profile stays out. */
+        const val CLIENT_FAILURE_COOLDOWN_MS = 10 * 60_000L
         /** InnerTubeX catalogue ids/client names of the Apple family. */
         val APPLE_CLIENTS = setOf(
             "VISIONOS", "VISIONOS_0_1", "VISIONOS_SABR",

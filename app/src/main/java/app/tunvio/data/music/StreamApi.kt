@@ -14,6 +14,9 @@ import app.tunvio.data.podcast.PodcastShowPage
 import java.util.Locale
 import app.tunvio.data.music.potoken.BotGuardTokenGenerator
 import app.tunvio.data.music.potoken.PoTokenResult
+import app.tunvio.data.network.Ipv4FirstDnsResolver
+import app.tunvio.data.network.NetworkMonitor
+import app.tunvio.data.network.addressFamilyOfIpParam
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -113,6 +116,11 @@ data class YouTubeAudioStream(
     val requestHeaders: Map<String, String> = emptyMap(),
     val expiresAtEpochMs: Long? = null,
     val userAgent: String = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+    /** BotGuard minter generation that produced the `pot=` token on [url],
+     *  or null when the URL carries no token of ours. A rejection of this
+     *  stream reports the generation back so the refused minter — and every
+     *  stream it minted — can be discarded. */
+    val poTokenGeneration: Int? = null,
 ) {
     /**
      * Stable across restarts and across signed URLs.
@@ -151,6 +159,13 @@ class ConfirmedUnplayableMediaException(
     message: String,
     cause: Throwable? = null,
 ) : IOException(message, cause)
+
+/** A client answered the player request but none of its formats survived
+ * probing. Distinct from a request failure: the client is reachable, so a
+ * retry with a different format order (the quality ladder) can still win. */
+private class NoPlayableFormatException(
+    clientKey: String,
+) : IOException("$clientKey returned no usable audio URL")
 
 data class YouTubePlaylistResult(
     val id: String,
@@ -194,6 +209,7 @@ class StreamApi @Inject constructor(
     private val streamExtractor: YouTubeStreamExtractor,
     private val innerTubeXExtractor: InnerTubeXStreamExtractor,
     private val settingsPreferences: SettingsPreferences,
+    private val networkMonitor: NetworkMonitor,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val innerTubeClient: OkHttpClient = http.newBuilder()
@@ -227,6 +243,40 @@ class StreamApi @Inject constructor(
      *  miss cannot pin the placeholder for the whole session. */
     @Volatile private var lastConfigFetchAttemptMs = 0L
 
+    /** Network identity the stream caches were last validated against.
+     *  Signed URLs are bound to the route and address family of the network
+     *  that minted them, so every cache key carries the identity and a
+     *  change of network evicts the lot. */
+    @Volatile private var lastNetworkId: String? = null
+
+    private fun currentNetworkId(): String = networkMonitor.currentNetworkIdentity()
+
+    /**
+     * Detects a network switch at the resolution boundary and evicts every
+     * minted URL: a URL resolved on Wi-Fi must never be served after the
+     * device drops to mobile data, where its route and `ip` pin are wrong.
+     * In-flight resolutions are cancelled for the same reason — their
+     * results would be minted for a network that no longer exists.
+     */
+    private fun evictCachesOnNetworkChange() {
+        val identity = currentNetworkId()
+        val previous = lastNetworkId
+        if (previous == null) {
+            lastNetworkId = identity
+            return
+        }
+        if (previous == identity) return
+        lastNetworkId = identity
+        streamCache.clear()
+        lastResolvedStreams.clear()
+        activeStreamRequests.values.forEach { it.deferred.cancel() }
+        activeStreamRequests.clear()
+        android.util.Log.i(
+            STREAM_LOG_TAG,
+            "[YOUTUBE] network changed: stream caches evicted, in-flight resolutions cancelled",
+        )
+    }
+
     fun invalidateCache(videoId: String) {
         streamCache.keys.removeIf { it.videoId == videoId }
         lastResolvedStreams.entries.removeIf { it.value.videoId == videoId }
@@ -239,11 +289,38 @@ class StreamApi @Inject constructor(
         streamExtractor.invalidateCache(videoId)
     }
 
-    /** Marks the exact extractor/client that produced a rejected URL, then
-     * clears its state so the next attempt cannot pick the same stale result. */
-    fun reportPlaybackFailure(videoId: String, rejected: YouTubeAudioStream? = null) {
+    /**
+     * Marks the exact extractor/client that produced a rejected URL, then
+     * clears its state so the next attempt cannot pick the same stale result.
+     *
+     * [httpStatus] is the HTTP status the failure carried, when the reporter
+     * knows one ([PLAYBACK_HTTP_STATUS_NONE] when the failure provably had
+     * no HTTP response). The client is benched only when the failure indicts
+     * the client itself — a retryable status (403/404/410/416), or a legacy
+     * report with no status at all, where the dead URL is the evidence
+     * (chunk-URL death, prefetch rejection, stale-cache rejection). A
+     * concrete non-retryable status or a no-response failure is the network
+     * or the server; benching the client for those only shrank the roster
+     * on bad networks.
+     *
+     * Independently of the bench, a rejected token-bearing stream reports
+     * its minter generation back: the minter is discarded and every cached
+     * stream it minted is evicted, so a bad token source poisons nothing
+     * twice.
+     */
+    fun reportPlaybackFailure(
+        videoId: String,
+        rejected: YouTubeAudioStream? = null,
+        httpStatus: Int? = null,
+    ) {
         val stream = rejected ?: lastResolvedStreams[resolutionKey(videoId, playbackAuthScope())]
-        if (stream != null && stream.clientProfile != NEWPIPE_SOURCE) {
+        val rejectedGeneration = stream?.poTokenGeneration
+        if (rejectedGeneration != null) {
+            BotGuardTokenGenerator.reportTokenRejected(rejectedGeneration)
+            streamCache.entries.removeIf { it.value.stream.poTokenGeneration == rejectedGeneration }
+        }
+        val benchClient = httpStatus == null || isRetryableClientStatus(httpStatus)
+        if (stream != null && stream.clientProfile != NEWPIPE_SOURCE && benchClient) {
             failedClientsUntil[clientFailureKey(videoId, stream.clientProfile, stream.authScope)] =
                 System.currentTimeMillis() + CLIENT_COOLDOWN_MS
             if (stream.clientProfile.startsWith("INNERTUBEX:")) {
@@ -2046,9 +2123,10 @@ class StreamApi @Inject constructor(
         val now = System.currentTimeMillis()
         val authScope = playbackAuthScope()
         val preferFamily = normalizeCodecFamily(preferredCodec)
+        val networkId = currentNetworkId()
         val entry = streamCache.entries
             .asSequence()
-            .filter { it.key.videoId == videoId && it.key.authScope == authScope }
+            .filter { it.key.videoId == videoId && it.key.authScope == authScope && it.key.networkId == networkId }
             .filter { preferFamily == null || it.value.stream.matchesCodecFamily(preferFamily) }
             .sortedByDescending { it.value.cachedAtEpochMs }
             .firstOrNull() ?: return null
@@ -2071,6 +2149,34 @@ class StreamApi @Inject constructor(
     suspend fun resolveAudioStream(
         videoId: String,
         preferredCodec: String? = null,
+    ): YouTubeAudioStream = resolveAudioStreamOnCurrentNetwork(videoId, preferredCodec, networkRetried = false)
+
+    private suspend fun resolveAudioStreamOnCurrentNetwork(
+        videoId: String,
+        preferredCodec: String?,
+        networkRetried: Boolean,
+    ): YouTubeAudioStream {
+        evictCachesOnNetworkChange()
+        val networkAtStart = currentNetworkId()
+        val stream = resolveAudioStreamOnce(videoId, preferredCodec)
+        if (currentNetworkId() == networkAtStart) return stream
+        // The network changed under the resolve: this URL was minted for a
+        // route that may no longer exist. Drop it and resolve once more on
+        // the new network instead of handing the player a dead URL. A second
+        // change (flapping network) keeps the stream — an endless re-resolve
+        // loop would be worse than a possibly-stale URL the player can
+        // reject through the normal failure path.
+        invalidateCache(videoId)
+        return if (networkRetried) {
+            stream
+        } else {
+            resolveAudioStreamOnCurrentNetwork(videoId, preferredCodec, networkRetried = true)
+        }
+    }
+
+    private suspend fun resolveAudioStreamOnce(
+        videoId: String,
+        preferredCodec: String? = null,
     ): YouTubeAudioStream = withContext(Dispatchers.IO) {
         require(videoId.isNotBlank()) { "Missing YouTube Music video id" }
         val startedAt = SystemClock.elapsedRealtime()
@@ -2087,7 +2193,10 @@ class StreamApi @Inject constructor(
 
         streamCache.entries
             .asSequence()
-            .filter { it.key.videoId == videoId && it.key.authScope == authScope }
+            .filter {
+                it.key.videoId == videoId && it.key.authScope == authScope &&
+                    it.key.networkId == currentNetworkId()
+            }
             .filter { preferFamily == null || it.value.stream.matchesCodecFamily(preferFamily) }
             .sortedByDescending { it.value.cachedAtEpochMs }
             .firstOrNull()
@@ -2211,47 +2320,68 @@ class StreamApi @Inject constructor(
             return null
         }
 
-        val deadline = SystemClock.elapsedRealtime() + DIRECT_FAST_PATH_BUDGET_MS
-        for (client in ordered) {
-            val remaining = deadline - SystemClock.elapsedRealtime()
-            if (remaining <= 0L) {
-                noteAttempt("direct-fast=budget-exhausted")
-                return null
+        // Pass 0 walks the clients best-format-first. Pass 1 is the quality
+        // ladder: it re-tries only the clients that ANSWERED pass 0 (a
+        // reachable client whose top formats all failed probing) with the
+        // candidate order flipped to lowest-bitrate-first, probing the
+        // formats pass 0 never reached. A client that never answered gains
+        // nothing from a different format order, and a confirmed-unplayable
+        // video must not be laddered at all.
+        val answeredClients = mutableSetOf<String>()
+        for (pass in 0..1) {
+            val passClients = if (pass == 0) {
+                ordered
+            } else {
+                if (answeredClients.isEmpty()) break
+                noteAttempt("direct-fast=ladder-pass")
+                ordered.filter { it.name in answeredClients }
             }
-            var failed = false
-            val stream = try {
-                val clientBudget = DIRECT_FAST_CLIENT_TIMEOUT_MS
-                kotlinx.coroutines.withTimeoutOrNull(minOf(clientBudget, remaining)) {
-                    val sigTimestamp = if (client.needsSignatureTimestamp) {
-                        streamExtractor.getSignatureTimestamp(videoId)
-                    } else null
-                    resolveDirectClientStream(
-                        videoId = videoId,
-                        client = client,
-                        visitorData = visitorData,
-                        signatureTimestamp = sigTimestamp,
-                        playerPoToken = if (client.needsPoToken) poToken?.playerToken else null,
-                        gvsPoToken = if (client.needsGvsPoToken) poToken?.sessionToken else null,
-                        authScope = authScope,
-                        probeCandidates = true,
-                        allowCipherFormats = client.name == "TVHTML5_SIMPLY_EMBEDDED_PLAYER" || client.name == "WEB_REMIX",
-                        maxAttempts = 1,
-                        preferredCodec = preferredCodec,
-                    )
+            val deadline = SystemClock.elapsedRealtime() +
+                if (pass == 0) DIRECT_FAST_PATH_BUDGET_MS else DIRECT_FAST_LADDER_BUDGET_MS
+            for (client in passClients) {
+                val remaining = deadline - SystemClock.elapsedRealtime()
+                if (remaining <= 0L) {
+                    noteAttempt("direct-fast=budget-exhausted")
+                    break
                 }
-            } catch (cancellation: kotlinx.coroutines.CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                failed = true
-                noteAttempt("client=${client.name} outcome=error ${resolutionFailureDetail(error)}")
-                null
+                var failed = false
+                val stream = try {
+                    val clientBudget = DIRECT_FAST_CLIENT_TIMEOUT_MS
+                    kotlinx.coroutines.withTimeoutOrNull(minOf(clientBudget, remaining)) {
+                        val sigTimestamp = if (client.needsSignatureTimestamp) {
+                            streamExtractor.getSignatureTimestamp(videoId)
+                        } else null
+                        resolveDirectClientStream(
+                            videoId = videoId,
+                            client = client,
+                            visitorData = visitorData,
+                            signatureTimestamp = sigTimestamp,
+                            playerPoToken = if (client.needsPoToken) poToken?.playerToken else null,
+                            gvsPoToken = if (client.needsGvsPoToken) poToken?.sessionToken else null,
+                            poTokenGeneration = if (client.needsGvsPoToken) poToken?.generation else null,
+                            authScope = authScope,
+                            probeCandidates = true,
+                            allowCipherFormats = client.name == "TVHTML5_SIMPLY_EMBEDDED_PLAYER" || client.name == "WEB_REMIX",
+                            maxAttempts = 1,
+                            preferredCodec = preferredCodec,
+                            preferLowerBitrate = pass == 1,
+                        )
+                    }
+                } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    failed = true
+                    if (error is NoPlayableFormatException) answeredClients += client.name
+                    noteAttempt("client=${client.name} outcome=error ${resolutionFailureDetail(error)}")
+                    null
+                }
+                if (stream != null) {
+                    noteAttempt("client=${client.name} outcome=direct-url itag=${stream.itag ?: -1}")
+                    lastSuccessfulClientName = client.name
+                    return stream
+                }
+                if (!failed) noteAttempt("client=${client.name} outcome=timeout")
             }
-            if (stream != null) {
-                noteAttempt("client=${client.name} outcome=direct-url itag=${stream.itag ?: -1}")
-                lastSuccessfulClientName = client.name
-                return stream
-            }
-            if (!failed) noteAttempt("client=${client.name} outcome=timeout")
         }
         noteAttempt("direct-fast=exhausted")
         return null
@@ -2439,11 +2569,13 @@ class StreamApi @Inject constructor(
         signatureTimestamp: Int?,
         playerPoToken: String?,
         gvsPoToken: String?,
+        poTokenGeneration: Int? = null,
         authScope: String,
         probeCandidates: Boolean = true,
         allowCipherFormats: Boolean = true,
         maxAttempts: Int = MAX_PLAYER_REQUEST_ATTEMPTS,
         preferredCodec: String? = null,
+        preferLowerBitrate: Boolean = false,
     ): YouTubeAudioStream {
         val playerContext = buildJsonObject {
             put("client", buildJsonObject {
@@ -2560,6 +2692,10 @@ class StreamApi @Inject constructor(
                     expiresAtEpochMs = listOfNotNull(streamExpiryEpochMs(finalUrl), responseExpiry).minOrNull()
                         ?: System.currentTimeMillis() + UNKNOWN_STREAM_EXPIRY_TTL_MS,
                     userAgent = client.userAgent,
+                    // Attribute the token only when this call actually put it
+                    // on the URL; a `pot=` the response already carried is not
+                    // our minter's work and must not indict it.
+                    poTokenGeneration = if (gvsPoToken != null && finalUrl != url) poTokenGeneration else null,
                 )
             }
             .filter(::isCompatibleAudioCandidate)
@@ -2571,30 +2707,80 @@ class StreamApi @Inject constructor(
                     if (family == null || it.matchesCodecFamily(family)) 0 else 1
                 }
                     .thenBy { it.isAdaptive }
-                    .thenByDescending { it.bitrate },
+                    .then(
+                        if (preferLowerBitrate) {
+                            compareBy<YouTubeAudioStream> { it.bitrate }
+                        } else {
+                            compareByDescending<YouTubeAudioStream> { it.bitrate }
+                        },
+                    ),
             )
         noteAttempt("client=${client.name} compatibleCandidates=${candidates.size} cipherAllowed=$allowCipherFormats")
         // Probe full playback ranges before choosing a format. Tiny probes can
         // succeed even when the media request itself will receive HTTP 403.
         if (!probeCandidates) {
             return candidates.firstOrNull()
-                ?: throw IOException("${client.key} returned no usable audio URL")
+                ?: throw NoPlayableFormatException(client.key)
         }
+        // A 403 on a token-bearing candidate indicts the token, not the
+        // format: report the minter generation (it is discarded, so the next
+        // resolve mints fresh) and probe the remaining candidates tokenless —
+        // the TV/VR clients answer without a token, so a dead minter must
+        // not take the whole client down with it.
+        var tokenRejected = false
         for (candidate in candidates.take(MAX_FORMAT_PROBES_PER_CLIENT)) {
-            if (probeStream(candidate, "client-probe")) return candidate
+            val probeCandidate = if (tokenRejected) candidate.withoutPoToken() else candidate
+            val accepted = probeStream(
+                stream = probeCandidate,
+                stage = "client-probe",
+                onHttpStatus = { code ->
+                    val generation = probeCandidate.poTokenGeneration
+                    if (code == 403 && generation != null) {
+                        tokenRejected = true
+                        BotGuardTokenGenerator.reportTokenRejected(generation)
+                        logStreamEvent(
+                            stage = "potoken-rejected",
+                            stream = probeCandidate,
+                            httpStatus = code,
+                            detail = "generation=$generation",
+                        )
+                    }
+                },
+            )
+            if (accepted) return probeCandidate
         }
-        throw IOException("${client.key} returned no usable audio URL")
+        throw NoPlayableFormatException(client.key)
+    }
+
+    /** This stream's URL with our `pot=` token removed and the attribution cleared. */
+    private fun YouTubeAudioStream.withoutPoToken(): YouTubeAudioStream {
+        if (poTokenGeneration == null) return this
+        val stripped = url.toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.removeAllQueryParameters("pot")
+            ?.build()
+            ?.toString() ?: return this
+        return copy(url = stripped, poTokenGeneration = null)
     }
 
     private fun cacheResolvedStream(stream: YouTubeAudioStream, cachedAt: Long) {
-        streamCache[StreamCacheKey.from(stream)] = CachedStream(cachedAt, stream)
+        streamCache[StreamCacheKey.from(stream, currentNetworkId())] = CachedStream(cachedAt, stream)
         pruneStreamCache()
+        // The winning URL pins the address family it was minted for (its
+        // `ip` parameter): teach the DNS resolver so googlevideo lookups on
+        // this network follow the pin instead of fighting it with the
+        // learned latch.
+        val family = addressFamilyOfIpParam(stream.url.toHttpUrlOrNull()?.queryParameter("ip"))
+        if (family != null) {
+            (http.dns as? Ipv4FirstDnsResolver)?.noteStreamAddressFamily(family)
+        }
     }
 
     private suspend fun probeStream(
         stream: YouTubeAudioStream,
         stage: String,
         retry: Int = 0,
+        onHttpStatus: ((Int) -> Unit)? = null,
     ): Boolean {
         val now = System.currentTimeMillis()
         if (stream.expiresAtEpochMs != null && stream.expiresAtEpochMs - now <= URL_EXPIRY_MARGIN_MS) {
@@ -2621,6 +2807,7 @@ class StreamApi @Inject constructor(
             }
         return try {
             call.execute().use { response ->
+                onHttpStatus?.invoke(response.code)
                 val contentType = response.header("Content-Type").orEmpty().lowercase()
                 val validType = !contentType.contains("text/html") &&
                     !contentType.contains("application/json") &&
@@ -2689,7 +2876,8 @@ class StreamApi @Inject constructor(
     private fun clientFailureKey(videoId: String, clientKey: String, authScope: String): String =
         "$videoId|$clientKey|$authScope"
 
-    private fun resolutionKey(videoId: String, authScope: String): String = "$videoId|$authScope"
+    private fun resolutionKey(videoId: String, authScope: String): String =
+        "$videoId|$authScope|${currentNetworkId()}"
 
     private fun playbackAuthScope(): String = ANONYMOUS_AUTH_SCOPE
 
@@ -4181,6 +4369,8 @@ class StreamApi @Inject constructor(
         val itag: Int?,
         val authScope: String,
         val expiresAtEpochMs: Long?,
+        /** Network the URL was minted on; a URL is only served back on that same network. */
+        val networkId: String,
     ) {
         fun matches(stream: YouTubeAudioStream): Boolean =
             clientProfile == stream.clientProfile &&
@@ -4189,12 +4379,13 @@ class StreamApi @Inject constructor(
                 expiresAtEpochMs == stream.expiresAtEpochMs
 
         companion object {
-            fun from(stream: YouTubeAudioStream) = StreamCacheKey(
+            fun from(stream: YouTubeAudioStream, networkId: String) = StreamCacheKey(
                 videoId = stream.videoId,
                 clientProfile = stream.clientProfile,
                 itag = stream.itag,
                 authScope = stream.authScope,
                 expiresAtEpochMs = stream.expiresAtEpochMs,
+                networkId = networkId,
             )
         }
     }
@@ -4297,6 +4488,10 @@ class StreamApi @Inject constructor(
         const val POTOKEN_FAST_BUDGET_MS = 1_000L
         /** Whole fast path must settle inside this budget before heavier stages run. */
         const val DIRECT_FAST_PATH_BUDGET_MS = 6_000L
+        /** Budget for the fast path's quality-ladder pass (lowest-bitrate-first
+         *  re-probe of clients that already answered). One client budget: it is
+         *  a last resort inside a race the extractor stages usually decide. */
+        const val DIRECT_FAST_LADDER_BUDGET_MS = 4_000L
         // A signed-in web response may require a cold local JS solver; anonymous clients keep their short budget.
         /** Whole-call cap for one player-API POST (connect + read + body). */
         const val PLAYER_REQUEST_CALL_TIMEOUT_MS = 8_000L
@@ -4349,11 +4544,13 @@ class StreamApi @Inject constructor(
         )
 
         /**
-         * How long a failed player client is skipped by the racer. Long enough
-         * to outlast the song it failed on: at 60 s a client that died a
-         * minute in was allowed straight back for the retry.
+         * How long a client benched by a retryable failure is skipped by the
+         * racer. Long enough to outlast the song it failed on plus its retry:
+         * at 60 s a client that died a minute in was allowed straight back,
+         * and at 5 min a client benched by a mid-song 403 could still return
+         * inside the same listening session's next few tracks.
          */
-        const val CLIENT_COOLDOWN_MS = 5 * 60_000L
+        const val CLIENT_COOLDOWN_MS = 10 * 60_000L
 
         /** Hard cap so long sessions can't grow the caches without bound. */
         const val MAX_STREAM_CACHE_ENTRIES = 64

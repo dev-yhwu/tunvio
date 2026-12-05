@@ -23,6 +23,7 @@ class HomeShelfParserTest {
             streamExtractor = mockk(relaxed = true),
             innerTubeXExtractor = mockk(relaxed = true),
             settingsPreferences = mockk(relaxed = true),
+            networkMonitor = mockk(relaxed = true),
         )
     }
 

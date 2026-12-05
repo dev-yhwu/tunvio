@@ -42,4 +42,19 @@ class YouTubePlaybackRequestTest {
             .sortedBy { playbackClientPriority(it, null) }
         assertEquals(listOf("ANDROID_VR", "IOS", "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "WEB_REMIX"), ordered)
     }
+
+    @Test fun onlyRetryableStatusesIndictTheClient() {
+        // The statuses that mean YouTube refused or aged out this client's
+        // URL: only these bench the client that minted the stream.
+        for (status in listOf(403, 404, 410, 416)) {
+            assertTrue("status $status should be retryable", isRetryableClientStatus(status))
+        }
+        // Server/network/other failures say nothing about the client.
+        for (status in listOf(400, 401, 429, 500, 502, 503)) {
+            assertFalse("status $status should not be retryable", isRetryableClientStatus(status))
+        }
+        // No HTTP response at all, and no status reported, indict nobody.
+        assertFalse(isRetryableClientStatus(PLAYBACK_HTTP_STATUS_NONE))
+        assertFalse(isRetryableClientStatus(null))
+    }
 }
