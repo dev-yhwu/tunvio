@@ -789,21 +789,15 @@ class MusicPlayer @Inject constructor(
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
-    private fun updateHttpDataSourceHeaders(stream: ResolvedStream?) {
-        val ua = stream?.userAgent?.takeIf { it.isNotBlank() } ?: YOUTUBE_WEB_USER_AGENT
-        httpUpstreamFactory.setUserAgent(ua)
-        val headers = buildMap {
-            put("Accept", "audio/*,*/*;q=0.8")
-            put("Accept-Encoding", "identity")
-            put("Origin", "https://music.youtube.com")
-            put("Referer", "https://music.youtube.com/")
-            if (stream != null) {
-                putAll(stream.requestHeaders)
-            }
-            put("User-Agent", ua)
-        }
-        httpUpstreamFactory.setDefaultRequestProperties(headers)
-    }
+    // Per-stream headers (the minting client's User-Agent and request
+    // headers) are attached to each DataSpec via withRequestHeaders at the
+    // resolve/prefetch/chunk-refresh sites — never by mutating this shared
+    // factory. OkHttpDataSource.Factory keeps its default request properties
+    // in a plain map that every new data source snapshots in open(); the old
+    // per-stream rewrite ran concurrently from several loader threads and
+    // could throw ConcurrentModificationException mid-snapshot, besides
+    // leaking one stream's headers into another's requests. The factory
+    // keeps only the static defaults set once at initialisation above.
 
     /**
      * Renews the signed URL for the chunk at [position] of the stream cached
@@ -884,13 +878,17 @@ class MusicPlayer @Inject constructor(
         // player-level recovery restart the track cleanly.
         if (refreshed.cacheKey != current.cacheKey) return null
 
-        updateHttpDataSourceHeaders(refreshed)
         preparedStreams[key] = refreshed
         val expectedMediaId = _state.value.current?.mediaIdKey()
         applicationScope.launch(Dispatchers.Main.immediate) {
             publishResolvedQuality(refreshed, expectedMediaId = expectedMediaId)
         }
+        // The refreshed stream's headers ride on the returned spec itself;
+        // ChunkedRangeDataSource replaces its current spec with this one, so
+        // the renewed URL is opened with the headers of the client that
+        // minted it, not whatever the shared factory last held.
         return dataSpec.buildUpon().setUri(Uri.parse(refreshed.url)).build()
+            .withRequestHeaders(refreshed.requestHeaders)
     }
 
     /**
@@ -1620,9 +1618,6 @@ class MusicPlayer @Inject constructor(
                 ?: preparedStreams.values.firstOrNull { it.url == dataSpec.uri.toString() }
             if (stream?.isExpired() == true) {
                 throw java.io.IOException("Signed stream expired before open")
-            }
-            if (stream != null) {
-                updateHttpDataSourceHeaders(stream)
             }
             when {
                 resolvedPlaceholder != null -> dataSpec.buildUpon()
@@ -2558,7 +2553,7 @@ class MusicPlayer @Inject constructor(
         unavailableSkipJob?.cancel()
         unavailableMediaIds.clear()
         unavailableAttemptCounts.clear()
-        playHistory.clear()
+        synchronized(playHistory) { playHistory.clear() }
         latePreloadKey = null
         lastPreloadRetryMs = 0L
         // A podcast episode never seeds a music radio.
@@ -2616,7 +2611,7 @@ class MusicPlayer @Inject constructor(
         unavailableSkipJob?.cancel()
         unavailableMediaIds.clear()
         unavailableAttemptCounts.clear()
-        playHistory.clear()
+        synchronized(playHistory) { playHistory.clear() }
         latePreloadKey = null
         lastPreloadRetryMs = 0L
         val selectedIndex = startIndex.coerceIn(tracks.indices)
@@ -2661,7 +2656,7 @@ class MusicPlayer @Inject constructor(
         unavailableAttemptCounts.clear()
         // Fresh queue context: previous-queue history no longer applies.
         // (Same-queue navigations via startResolvedQueuePlayback keep it.)
-        playHistory.clear()
+        synchronized(playHistory) { playHistory.clear() }
         latePreloadKey = null
         lastPreloadRetryMs = 0L
         startResolvedQueuePlayback(
@@ -6450,7 +6445,7 @@ class MusicPlayer @Inject constructor(
                     val existingVideoIds = existingTracks.mapNotNullTo(mutableSetOf()) { it.videoId }
                     val existingKeys = existingTracks.mapTo(mutableSetOf()) { it.queueKey() }
                     val existingSongKeys = existingTracks.mapTo(mutableSetOf()) { PureRadioQueue.normalizedSongKey(it.title, it.artist) }
-                    val recentHistoryKeys = playHistory.takeLast(50).toSet()
+                    val recentHistoryKeys = synchronized(playHistory) { playHistory.takeLast(50) }.toSet()
 
                     val toAdd: List<PlayableTrack> = if (seedVideoId != null) {
                         val radioResult = retryRadioRequest { innerTube.fetchRadio(seedVideoId) }
@@ -6571,7 +6566,7 @@ class MusicPlayer @Inject constructor(
                 val knownVideoIds = currentQueue.mapNotNullTo(mutableSetOf()) { it.videoId }
                 val knownKeys = currentQueue.mapTo(mutableSetOf()) { it.queueKey() }
                 val knownSongKeys = currentQueue.mapTo(mutableSetOf()) { PureRadioQueue.normalizedSongKey(it.title, it.artist) }
-                val recentHistoryKeys = playHistory.takeLast(50).toSet()
+                val recentHistoryKeys = synchronized(playHistory) { playHistory.takeLast(50) }.toSet()
 
                 val continuationToken = currentRadioContinuationToken
                 val automixId = currentRadioAutomixPlaylistId
@@ -8629,7 +8624,6 @@ class MusicPlayer @Inject constructor(
     }
 
     private fun registerPreparedStream(stream: ResolvedStream) {
-        updateHttpDataSourceHeaders(stream)
         preparedStreams.entries.removeIf { it.value.isExpired() }
         preparedStreams[stream.cacheKey] = stream
         val seedMs = stream.durationMs ?: stream.youtubeCandidate?.durationMs

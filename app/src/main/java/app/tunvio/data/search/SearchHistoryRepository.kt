@@ -46,7 +46,14 @@ class SearchHistoryRepository @Inject constructor(
 
     private fun loadHistory(): List<String> {
         val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
+        // add() enforces case-insensitive uniqueness on write, but a payload
+        // stored by an older build can repeat an entry — and the search UI
+        // keys history rows by the raw string, where a duplicate is a
+        // composition crash. Restore the invariant on load: first
+        // occurrence wins, order preserved.
+        return runCatching { json.decodeFromString<List<String>>(raw) }
+            .getOrDefault(emptyList())
+            .distinctBy { it.lowercase() }
     }
 
     private fun saveHistory(list: List<String>) {

@@ -25,6 +25,23 @@ import javax.inject.Singleton
 
 enum class SearchTab { TRACKS, PODCASTS, ARTISTS, ALBUMS, PLAYLISTS, USERS }
 
+private val suggestJson = Json { ignoreUnknownKeys = true }
+
+/**
+ * Parses a suggest-endpoint response body into the suggestion list.
+ * The endpoint can repeat a string (repeated/localized variants of the
+ * same suggestion); the search UI keys its suggestion rows by the raw
+ * string, so duplicates are dropped here — first occurrence wins, order
+ * preserved — before the list can reach composition.
+ */
+internal fun parseSuggestions(body: String): List<String> {
+    val array = runCatching { suggestJson.parseToJsonElement(body) }.getOrNull() as? JsonArray
+        ?: return emptyList()
+    if (array.size < 2) return emptyList()
+    val suggestions = array[1] as? JsonArray ?: return emptyList()
+    return suggestions.mapNotNull { (it as? JsonPrimitive)?.content }.distinct()
+}
+
 @Immutable
 data class SearchResultItem(
     val name: String,
@@ -73,10 +90,7 @@ class SearchRepository @Inject constructor(
                 http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@use
                     val body = response.body?.string() ?: return@use
-                    val array = json.parseToJsonElement(body) as? JsonArray ?: return@use
-                    if (array.size < 2) return@use
-                    val suggestions = array[1] as? JsonArray ?: return@use
-                    val parsed = suggestions.mapNotNull { (it as? JsonPrimitive)?.content }
+                    val parsed = parseSuggestions(body)
                     if (parsed.isNotEmpty()) return@withContext parsed
                 }
             } catch (_: Exception) {
