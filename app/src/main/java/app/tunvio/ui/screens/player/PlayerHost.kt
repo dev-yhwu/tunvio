@@ -991,13 +991,7 @@ fun PlayerHost(
             }
 
             // Sleep Timer Overlay Button (shown whenever timer is active, regardless of mini-player or button mode)
-            if (!expanded && playbackState.sleepTimerRemainingMs != null) {
-                DraggableSleepTimerOverlay(
-                    sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
-                    onCycleTimer = { viewModel.player.cycleSleepTimer() },
-                    onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },
-                )
-            }
+            SleepTimerOverlayHost(viewModel = viewModel, hidden = expanded)
             val currentTrack = state.current
             if (currentTrack != null && !expanded && settings.buttonNowPlayingEnabled) {
                 DraggableNowPlayingButton(
@@ -1214,6 +1208,30 @@ internal fun AnimatedPlayPauseIcon(isPlaying: Boolean, modifier: Modifier = Modi
     }
 }
 
+/**
+ * Leaf host for the sleep-timer overlay. Collects ONLY the timer's
+ * remaining time (deduped) instead of letting PlayerHost's root read the
+ * raw player state: MusicPlayer.state carries the 60 ms position ticker,
+ * so that root read re-composed the whole host — NavHost content included —
+ * ~16x/sec for the entire time music was playing. The countdown still
+ * updates at ticker rate, but only inside this leaf.
+ */
+@Composable
+private fun SleepTimerOverlayHost(viewModel: PlayerViewModel, hidden: Boolean) {
+    val sleepTimerRemainingMs by remember(viewModel) {
+        viewModel.player.state
+            .map { it.sleepTimerRemainingMs }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    if (!hidden) {
+        DraggableSleepTimerOverlay(
+            sleepTimerRemainingMs = sleepTimerRemainingMs,
+            onCycleTimer = { viewModel.player.cycleSleepTimer() },
+            onCloseTimer = { viewModel.player.setSleepTimerMinutes(0) },
+        )
+    }
+}
+
 @Composable
 private fun MiniPlayer(
     state: PlaybackChromeState,
@@ -1253,6 +1271,16 @@ private fun MiniPlayer(
     )
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val isTablet = isTabletOrWideScreen()
+    // The host flips bottomPadding between the dock lane (96/100dp on
+    // MainShell) and 14dp on pushed screens (Settings, details) the instant
+    // the route changes. Applied raw, the bar teleported down on every
+    // Settings open and snapped back up on return; animate the value so
+    // the bottom cluster glides between the two resting places instead.
+    val animatedBottomPadding by animateDpAsState(
+        targetValue = bottomPadding,
+        animationSpec = tween(durationMillis = 300),
+        label = "miniPlayerBottomPadding",
+    )
     // Tunvio floating card language: a 28dp rounded card floating over the
     // nav (the edge-to-edge sheet variant keeps its top-rounded sheet shape).
     val shape = if (edgeToEdge && !isTablet) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(28.dp)
@@ -1268,7 +1296,12 @@ private fun MiniPlayer(
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
         }
-        isGlass && edgeToEdge && !isTablet -> modifier.fillMaxWidth()
+        isGlass && edgeToEdge && !isTablet -> modifier
+            .fillMaxWidth()
+            // Same glide as the floating card: while the animated padding
+            // is still travelling from the dock lane to 14dp, hold the
+            // sheet that far off the bottom edge instead of teleporting.
+            .padding(bottom = (animatedBottomPadding - 14.dp).coerceAtLeast(0.dp))
         else -> modifier
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
@@ -1278,7 +1311,7 @@ private fun MiniPlayer(
             // stacked cluster with shared edges instead of two pills
             // floating at slightly different widths.
             .padding(horizontal = 16.dp)
-            .padding(bottom = if (isTablet && edgeToEdge) 14.dp else bottomPadding)
+            .padding(bottom = if (isTablet && edgeToEdge) 14.dp else animatedBottomPadding)
             .widthIn(max = 680.dp)
             .fillMaxWidth()
     }
@@ -1381,6 +1414,12 @@ private fun MiniPlayer(
                         val miniArtistColor = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.7f)
                             else Color.Black.copy(alpha = 0.7f)
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                            // No basicMarquee here: its wrap-around loop
+                            // periodically shows the title's END on the
+                            // left and its START re-entering on the right
+                            // in the same frame, which reads as the title
+                            // being split/reordered. Single-line ellipsis
+                            // always shows one contiguous title.
                             Text(
                                 track.title,
                                 style = if (compactBottomRow) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
@@ -1388,7 +1427,7 @@ private fun MiniPlayer(
                                 color = miniTitleColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
                                 track.artist,
@@ -1396,7 +1435,7 @@ private fun MiniPlayer(
                                 color = miniArtistColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         // Inner controls sit plain on the glass card (no nested glass).
@@ -1525,7 +1564,7 @@ private fun MiniPlayer(
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(1.dp))
                         Text(
@@ -1535,7 +1574,7 @@ private fun MiniPlayer(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1200, repeatDelayMillis = 2500),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 

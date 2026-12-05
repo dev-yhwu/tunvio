@@ -25,6 +25,7 @@ import app.tunvio.data.podcast.PodcastShow
 import app.tunvio.data.local.SettingsPreferences
 import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.repository.HomeRepository
+import app.tunvio.data.repository.SongPlayStatsRepository
 import app.tunvio.data.repository.RelatedGraphRepository
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -126,6 +127,7 @@ class FeedRepository @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val podcastRepository: PodcastRepository,
     private val settingsPreferences: SettingsPreferences,
+    private val songPlayStatsRepository: SongPlayStatsRepository,
 ) {
     private var cachedFeed: FeedData? = null
     private var cachedKey: String? = null
@@ -215,6 +217,15 @@ class FeedRepository @Inject constructor(
                     .distinctBy { it.key }
             }.getOrDefault(emptyList())
         }
+        // On-device listening history (Room play stats): the strongest
+        // taste signal a guest actually has — the Last.fm-backed taste
+        // profile below is empty for guests, so without this the Quick
+        // picks affinity term is always 0 and the shelf degenerates to
+        // raw locale/chart order. Never throws.
+        val localStatsDef = async(Dispatchers.IO) {
+            runCatching { songPlayStatsRepository.mostPlayedSince(days = 90, limit = 100) }
+                .getOrDefault(emptyList())
+        }
         // Real Last.fm albums for the taste â€” fetched up-front in parallel.
         // Never derive albums from per-track `album` strings here: those are
         // usually just the single name and open a whole different record.
@@ -247,6 +258,29 @@ class FeedRepository @Inject constructor(
             YouTubeMusicTrack(it.youtubeVideoIdOrNull().orEmpty(), it.name, it.artist, it.album, it.artworkUrl)
         }
 
+        // Local history as (a) direct Quick-picks candidates — the user's
+        // own most-played tracks, which carry stored videoIds/artwork —
+        // and (b) a per-artist affinity map merged into trackScore below,
+        // so tracks by artists the user actually plays outscore the
+        // anonymous region/chart candidates instead of tying at 0.
+        val localStats = localStatsDef.await()
+        val localTopTracks = localStats
+            .filter { !it.videoId.isNullOrBlank() && it.title.isNotBlank() }
+            .map { YouTubeMusicTrack(it.videoId!!, it.title, it.artist, null, it.artworkUrl) }
+        val localAffinity = run {
+            val raw = mutableMapOf<String, Double>()
+            localStats.forEach { stat ->
+                val weight = stat.playCount.toDouble() + stat.totalPlayTimeMs / 60_000.0
+                if (weight <= 0.0) return@forEach
+                ArtistHelper.splitArtists(stat.artist).forEach { name ->
+                    val key = name.trim().lowercase()
+                    if (key.isNotBlank()) raw[key] = (raw[key] ?: 0.0) + weight
+                }
+            }
+            val max = raw.values.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
+            raw.mapValues { (_, value) -> (value / max).coerceIn(0.0, 1.0) }
+        }
+
         // Connected: personal mixes + taste signals + related artists lead.
         // Guest/disconnected: local-first â€” liked + saved Room tracks plus
         // accountless public trending (homeSongs/charts). Account-only
@@ -261,7 +295,7 @@ class FeedRepository @Inject constructor(
         val previousPickIds = previous?.quickPicks.orEmpty().mapTo(mutableSetOf()) { it.videoId }
         fun trackScore(t: YouTubeMusicTrack, index: Int, sourceBoost: Double): Double {
             val keys = ArtistHelper.splitArtists(t.artist).map { it.trim().lowercase() }.ifEmpty { listOf(t.artist.trim().lowercase()) }
-            val aff = keys.maxOfOrNull { affinity[it] ?: 0.0 } ?: 0.0
+            val aff = keys.maxOfOrNull { maxOf(affinity[it] ?: 0.0, localAffinity[it] ?: 0.0) } ?: 0.0
             val hasVideo = t.videoId.isNotBlank()
             val hasArt = ArtworkNormalizer.isRealImage(t.artworkUrl)
             val positionDecay = 1.0 / (1.0 + index / 9.0)
@@ -307,7 +341,7 @@ class FeedRepository @Inject constructor(
             YouTubeMusicTrack(it.youtubeVideoIdOrNull().orEmpty(), it.name, it.artist, it.album, it.artworkUrl)
         }
 
-        val discoverySeeds = (ytLikedSongs + ytRecentSongs + regularPicks + localQuickPicks)
+        val discoverySeeds = (ytLikedSongs + ytRecentSongs + regularPicks + localQuickPicks + localTopTracks)
             .filter { it.videoId.isNotBlank() }
             .shuffled(random)
             .distinctBy { ArtistHelper.primaryArtist(it.artist).lowercase() }
@@ -328,6 +362,7 @@ class FeedRepository @Inject constructor(
 
         val familiarCandidates = buildList {
             ytQuickPicks.forEachIndexed { i, t -> add(t to trackScore(t, i, 2.8)) }
+            localTopTracks.forEachIndexed { i, t -> add(t to trackScore(t, i, 2.6)) }
             homeSongs.forEachIndexed { i, t -> add(t to trackScore(t, i, 2.2)) }
             charts.forEachIndexed { i, t -> add(t to trackScore(t, i, 2.0)) }
             ytLikedSongs.forEachIndexed { i, t -> add(t to trackScore(t, i, 1.8)) }
@@ -344,7 +379,7 @@ class FeedRepository @Inject constructor(
             ytAccountName = null,
             userName = username,
             hasYtRecommendations = false,
-            hasPersonalContent = tasteProfile?.hasPersonalSignals == true || ytLikedSongs.isNotEmpty() || ytRecentSongs.isNotEmpty(),
+            hasPersonalContent = tasteProfile?.hasPersonalSignals == true || ytLikedSongs.isNotEmpty() || ytRecentSongs.isNotEmpty() || localTopTracks.isNotEmpty(),
             nativeShelves = nativeShelves.ifEmpty { previous?.nativeShelves.orEmpty() },
             homeChips = homeChips.ifEmpty { previous?.homeChips.orEmpty() },
             homeContinuationToken = homeContinuationToken ?: previous?.homeContinuationToken,
@@ -375,8 +410,8 @@ class FeedRepository @Inject constructor(
         )
         val discoveryTracks = discoveryBatches.flatten().distinctBy { it.videoId }
 
-        val familiarVideoIds = (ytLikedSongs + ytRecentSongs + regularPicks + localQuickPicks + homeSongs).mapTo(mutableSetOf()) { it.videoId }
-        val familiarKeys = (ytLikedSongs + ytRecentSongs + regularPicks + localQuickPicks + homeSongs).mapTo(mutableSetOf()) {
+        val familiarVideoIds = (ytLikedSongs + ytRecentSongs + regularPicks + localQuickPicks + localTopTracks + homeSongs).mapTo(mutableSetOf()) { it.videoId }
+        val familiarKeys = (ytLikedSongs + ytRecentSongs + regularPicks + localQuickPicks + localTopTracks + homeSongs).mapTo(mutableSetOf()) {
             it.artist.trim().lowercase() to it.title.trim().lowercase()
         }
 

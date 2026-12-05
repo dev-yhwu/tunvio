@@ -6,7 +6,6 @@ import android.util.Base64
 import app.tunvio.data.local.AppLanguage
 import app.tunvio.data.local.SettingsPreferences
 import app.tunvio.data.local.appLocale
-import app.tunvio.data.generate.normalizeTrackText
 import app.tunvio.data.podcast.PodcastEpisode
 import app.tunvio.data.podcast.PodcastEpisodePage
 import app.tunvio.data.podcast.PodcastParser
@@ -68,24 +67,22 @@ data class YouTubeMusicTrack(
 )
 
 /**
- * Collapses the same song appearing twice in a fetched playlist. A YouTube
- * playlist can legitimately repeat a track under two uploads (different
- * videoIds), and a browse can hand back the same song
- * under two renderers; both surface as two identical title+artist rows in
- * every playlist detail, which reads as a duplication bug. Keeps the first
- * occurrence per videoId and per normalized title+artist.
+ * Collapses exact duplicate rows (same videoId) in a fetched playlist.
+ *
+ * This used to also collapse by normalized title+artist, which deleted
+ * legitimate distinct uploads of the same song (the official audio vs a
+ * "lyrical video" upload carry different videoIds and different audio) —
+ * the row the user saw and tapped then played whichever upload happened
+ * to come first, i.e. not the version they picked. The title+artist
+ * collapse existed for doubled rows produced by the authenticated
+ * browse; that account path was removed in v1.10.0, and the anonymous
+ * parse paths already dedupe by videoId, so identity is now videoId
+ * only: what renders is exactly what a tap plays.
  */
 internal fun List<YouTubeMusicTrack>.distinctPlaylistSongs(): List<YouTubeMusicTrack> {
     if (size < 2) return this
     val seenVideoIds = mutableSetOf<String>()
-    val seenSongs = mutableSetOf<String>()
-    val out = ArrayList<YouTubeMusicTrack>(size)
-    for (track in this) {
-        val songKey = "${track.title.normalizeTrackText()}|${track.artist.normalizeTrackText()}".lowercase()
-        if (!seenVideoIds.add(track.videoId) || !seenSongs.add(songKey)) continue
-        out += track
-    }
-    return out
+    return filter { seenVideoIds.add(it.videoId) }
 }
 
 enum class YouTubeMusicEntityKind { ARTIST, ALBUM }
@@ -3006,7 +3003,34 @@ class StreamApi @Inject constructor(
         )
     }
 
-    private suspend fun fetchFreshVisitorData(): String? = withContext(Dispatchers.IO) {
+    // Single-flight + 30s cache for the fresh-visitor chain below: it runs
+    // up to three sequential round trips (visitor_id POST, sw.js_data GET,
+    // homepage scrape) with no deadline of its own, and several callers
+    // (post()'s 400/403 retry, browseRoot's empty-result retry) could
+    // trigger it concurrently — parallel Home browses each paid the full
+    // chain and queued behind one another on the 8-per-host dispatcher.
+    private val visitorRefreshMutex = Mutex()
+    @Volatile private var freshVisitorCache: String? = null
+    @Volatile private var freshVisitorCacheAtMs = 0L
+
+    private suspend fun fetchFreshVisitorData(): String? {
+        freshVisitorCache?.takeIf {
+            System.currentTimeMillis() - freshVisitorCacheAtMs < 30_000L
+        }?.let { return it }
+        return visitorRefreshMutex.withLock {
+            freshVisitorCache?.takeIf {
+                System.currentTimeMillis() - freshVisitorCacheAtMs < 30_000L
+            }?.let { return@withLock it }
+            val fresh = fetchFreshVisitorDataUncached()
+            if (!fresh.isNullOrBlank()) {
+                freshVisitorCache = fresh
+                freshVisitorCacheAtMs = System.currentTimeMillis()
+            }
+            fresh
+        }
+    }
+
+    private suspend fun fetchFreshVisitorDataUncached(): String? = withContext(Dispatchers.IO) {
         val consentCookie = "CONSENT=YES+cb.20210328-17-p0.en+FX+100; SOCS=CAISEwgDEgk0ODE3Nzk3MjQaAmVuIAEaBgiA_LyaBg"
         // 1. Try /youtubei/v1/visitor_id
         try {
@@ -3151,9 +3175,13 @@ class StreamApi @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 lastException = e
-                if (e is java.net.SocketTimeoutException || e is IOException) {
-                    innerTubeClient.connectionPool.evictAll()
-                }
+                // Deliberately no connectionPool.evictAll() here:
+                // innerTubeClient is built via http.newBuilder(), so it
+                // SHARES the app-wide pool — evicting on one failed call
+                // forced every other in-flight/pooled connection (artwork,
+                // backend, Last.fm) to re-handshake, cascading a single
+                // timeout into app-wide slowness. OkHttp already discards
+                // the failed call's own connection.
                 if (attempt >= maxAttempts || !e.isTransientRequestFailure()) break
                 val exponential = REQUEST_RETRY_BASE_DELAY_MS * (1L shl (attempt - 1).coerceAtMost(3))
                 delay(exponential + Random.nextLong(REQUEST_RETRY_JITTER_MS + 1L))

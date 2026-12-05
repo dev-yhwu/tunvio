@@ -34,6 +34,7 @@ class PopularShowsFeedTest {
     private val playlistRepository: PlaylistRepository = mockk(relaxed = true)
     private val podcastRepository: PodcastRepository = mockk(relaxed = true)
     private val settingsPreferences: SettingsPreferences = mockk(relaxed = true)
+    private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository = mockk(relaxed = true)
 
     private fun createRepository(): FeedRepository {
         return FeedRepository(
@@ -44,6 +45,7 @@ class PopularShowsFeedTest {
             playlistRepository,
             podcastRepository,
             settingsPreferences,
+            songPlayStatsRepository,
         )
     }
 

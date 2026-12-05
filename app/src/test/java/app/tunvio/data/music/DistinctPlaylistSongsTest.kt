@@ -4,20 +4,23 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * Regression tests for [distinctPlaylistSongs] — the display boundary that
- * collapses a fetched playlist's repeated songs.
+ * Tests for [distinctPlaylistSongs] — the playlist display boundary.
  *
- * Bug: with a YouTube account connected, every playlist opened from search
- * (Playlists filter) showed each song twice (identical title+artist). Every
- * parse path dedupes by videoId, so the second copy necessarily carries a
- * different videoId (a second upload of the same song, or the same song
- * returned under a second renderer by the authenticated browse).
+ * Identity is the videoId only: two uploads of the same song (official
+ * audio vs a "lyrical video" upload) are DIFFERENT tracks the user can
+ * see and tap, so both rows must survive — collapsing by title+artist
+ * made a tap play whichever upload came first instead of the one
+ * tapped. (The title+artist collapse existed for doubled rows from the
+ * authenticated browse, removed with the account connection in
+ * v1.10.0.) Exact duplicate rows — the same videoId twice — still
+ * collapse to the first occurrence.
  */
 class DistinctPlaylistSongsTest {
 
     @Test
-    fun sameSongUnderTwoVideoIdsCollapsesToOneRow() {
+    fun exactDuplicateVideoIdCollapsesAndDistinctUploadsAreKept() {
         val tracks = listOf(
+            YouTubeMusicTrack("vid1", "Song", "Artist"),
             YouTubeMusicTrack("vid1", "Song", "Artist"),
             YouTubeMusicTrack("vid2", "Song", "Artist"),
             YouTubeMusicTrack("vid3", "Other Song", "Artist"),
@@ -25,9 +28,10 @@ class DistinctPlaylistSongsTest {
 
         val result = tracks.distinctPlaylistSongs()
 
-        assertEquals(2, result.size)
+        assertEquals(3, result.size)
         assertEquals("vid1", result[0].videoId)
-        assertEquals("vid3", result[1].videoId)
+        assertEquals("vid2", result[1].videoId)
+        assertEquals("vid3", result[2].videoId)
     }
 
     @Test
@@ -42,7 +46,7 @@ class DistinctPlaylistSongsTest {
     }
 
     @Test
-    fun whitespaceAndCaseVariantsCollapse() {
+    fun whitespaceAndCaseVariantsUnderDifferentIdsAreKept() {
         val tracks = listOf(
             YouTubeMusicTrack("a", "  Song ", "Artist"),
             YouTubeMusicTrack("b", "song", " artist "),
@@ -50,8 +54,9 @@ class DistinctPlaylistSongsTest {
 
         val result = tracks.distinctPlaylistSongs()
 
-        assertEquals(1, result.size)
-        assertEquals("a", result.single().videoId)
+        assertEquals(2, result.size)
+        assertEquals("a", result[0].videoId)
+        assertEquals("b", result[1].videoId)
     }
 
     @Test

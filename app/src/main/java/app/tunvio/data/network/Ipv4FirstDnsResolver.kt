@@ -27,18 +27,33 @@ class Ipv4FirstDnsResolver(
         val builder = bootstrapClient?.newBuilder() ?: OkHttpClient.Builder()
         builder
             .dns(Dns.SYSTEM)
-            .connectTimeout(4, TimeUnit.SECONDS)
-            .readTimeout(4, TimeUnit.SECONDS)
-            .writeTimeout(4, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            .writeTimeout(3, TimeUnit.SECONDS)
+            // No silent retries: with retry on, one flaky lookup could
+            // stack two full timeout rounds per DoH provider before the
+            // actual request even started.
+            .retryOnConnectionFailure(false)
             .build()
     }
 
+    // Successful lookups only, 2-minute TTL. OkHttp calls lookup() for
+    // every NEW connection and this app touches many hosts (googlevideo
+    // subdomains change per redirect), so without a cache a slow/flaky
+    // carrier DNS — or worse, the serial DoH fallback chain — was paid
+    // again and again inside a single screen load.
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<List<InetAddress>, Long>>()
+
     override fun lookup(hostname: String): List<InetAddress> {
+        cache[hostname]?.let { (addresses, atMs) ->
+            if (System.currentTimeMillis() - atMs < CACHE_TTL_MS) return addresses
+        }
         try {
             val systemAddresses = Dns.SYSTEM.lookup(hostname)
             if (systemAddresses.isNotEmpty()) {
-                return sortIpv4First(systemAddresses)
+                return sortIpv4First(systemAddresses).also {
+                    cache[hostname] = it to System.currentTimeMillis()
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "System DNS lookup failed for $hostname (${e.message}), falling back to DoH")
@@ -46,7 +61,9 @@ class Ipv4FirstDnsResolver(
 
         val dohResults = resolveDoh(hostname)
         if (dohResults.isNotEmpty()) {
-            return sortIpv4First(dohResults)
+            return sortIpv4First(dohResults).also {
+                cache[hostname] = it to System.currentTimeMillis()
+            }
         }
 
         throw UnknownHostException("Unable to resolve host '$hostname' via system DNS or DoH fallback")
@@ -115,5 +132,6 @@ class Ipv4FirstDnsResolver(
 
     private companion object {
         const val TAG = "Ipv4FirstDns"
+        const val CACHE_TTL_MS = 120_000L
     }
 }
