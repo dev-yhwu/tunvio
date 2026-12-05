@@ -46,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -429,6 +430,26 @@ fun PlaylistScreen(
                                             )
                                         }
                                     }
+                                }
+                            }
+                            item(key = "libraryNewPlaylist") {
+                                // Always-visible create action: the header's
+                                // small "+" alone was too easy to miss, so the
+                                // Library gets a labelled button in the list
+                                // itself. Same create dialog as the header.
+                                FilledTonalButton(
+                                    onClick = viewModel::openCreateDialog,
+                                    shape = RoundedCornerShape(16.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                                ) {
+                                    Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "New playlist",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                             }
                             val mostPlayedTop = state.mostPlayedTop

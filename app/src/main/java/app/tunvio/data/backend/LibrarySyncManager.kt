@@ -12,6 +12,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -63,7 +64,22 @@ class LibrarySyncManager @Inject constructor(
         }
     }
 
-    private suspend fun syncNow() {
+    /**
+     * Runs a sync on demand (the playlist Share button) and reports
+     * whether the playlists leg actually reached the backend. Unlike
+     * the debounced background pass this bypasses the identical-payload
+     * guard — the caller needs fresh share tokens, and an unchanged
+     * payload may never have been answered with tokens (e.g. the user
+     * registered after the last background sync). Returns false on any
+     * failure, including "not registered yet"; never throws.
+     */
+    suspend fun syncLibraryNow(): Boolean {
+        latest = runCatching { playlistRepository.playlists.first() }.getOrDefault(latest)
+        return syncNow(forcePlaylists = true)
+    }
+
+    private suspend fun syncNow(forcePlaylists: Boolean = false): Boolean {
+        var playlistsSynced = false
         runCatching {
             val playlists = latest
 
@@ -90,15 +106,20 @@ class LibrarySyncManager @Inject constructor(
                 )
             }
             val playlistsJson = BackendPayloads.playlistsJson(own)
-            if (playlistsJson != lastPlaylistsJson) {
+            if (forcePlaylists || playlistsJson != lastPlaylistsJson) {
                 val response = client.syncPlaylists(own)
                 if (response != null) {
                     lastPlaylistsJson = playlistsJson
+                    playlistsSynced = true
                     val tokens = BackendPayloads.shareTokensFrom(response)
                     if (tokens.isNotEmpty()) preferences.saveShareTokens(tokens)
                 }
+            } else {
+                // Unchanged payload: the previous pass already landed it.
+                playlistsSynced = true
             }
         }
+        return playlistsSynced
     }
 
     private fun GeneratedTrack.toSyncTrack(): BackendPayloads.SyncTrack =

@@ -36,7 +36,6 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1643,22 +1642,12 @@ private fun ModernLyricsControls(
         ) {
             if (onToggleFullscreen != null) {
                 val playerInteraction = remember { MutableInteractionSource() }
-                val isPlayerPressed by playerInteraction.collectIsPressedAsState()
-                val playerScale by animateFloatAsState(
-                    targetValue = if (isPlayerPressed) 0.82f else 1.0f,
-                    animationSpec = MotionSpec.spatialSpring(),
-                    label = "playerTabScale",
-                )
                 IconButton(
                     onClick = onToggleFullscreen,
                     enabled = controlsVisible,
                     interactionSource = playerInteraction,
                     modifier = Modifier
                         .size(44.dp)
-                        .graphicsLayer {
-                            scaleX = playerScale
-                            scaleY = playerScale
-                        }
                         .clip(CircleShape)
                         .liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.FloatingControls, interactionSource = playerInteraction)
                         .background(
@@ -1678,22 +1667,12 @@ private fun ModernLyricsControls(
 
             // 3-dots button placed right AFTER the fullscreen button
             val moreInteraction = remember { MutableInteractionSource() }
-            val isMorePressed by moreInteraction.collectIsPressedAsState()
-            val moreScale by animateFloatAsState(
-                targetValue = if (isMorePressed) 0.82f else 1.0f,
-                animationSpec = MotionSpec.spatialSpring(),
-                label = "moreBtnScale",
-            )
             IconButton(
                 onClick = { showLyricsOptions = true },
                 enabled = controlsVisible,
                 interactionSource = moreInteraction,
                 modifier = Modifier
                     .size(44.dp)
-                    .graphicsLayer {
-                        scaleX = moreScale
-                        scaleY = moreScale
-                    }
                     .clip(CircleShape)
                     .liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.FloatingControls, interactionSource = moreInteraction)
                     .background(

@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -767,10 +766,10 @@ class PlayerViewModel @Inject constructor(
         emptySet()
 
     fun createPlaylistAndAdd(title: String, track: PlayableTrack) {
-        if (title.isBlank()) return
+        val cleanTitle = app.tunvio.data.playlist.PlaylistNames.cleaned(title) ?: return
         viewModelScope.launch {
             runCatching {
-                val playlist = playlistRepository.createCustom(title)
+                val playlist = playlistRepository.createCustom(cleanTitle)
                 playlistRepository.addTrack(playlist.id, track.toGeneratedTrack())
                 _toastMessage.emit("Added to playlist")
             }
@@ -1357,7 +1356,10 @@ private fun MiniPlayer(
                 shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth().then(
                     if (backdrop != null) {
-                        Modifier.liquidGlass(backdrop, layer, luminance, shape)
+                        // pressedScale 1f: the card hosts the play/next
+                        // tap targets — the glass press-grow would move
+                        // them under the finger mid-tap.
+                        Modifier.liquidGlass(backdrop, layer, luminance, shape, pressedScale = 1f)
                     } else Modifier
                 )
                 .clickable(interactionSource = barInteraction, indication = null, onClick = onExpand),
@@ -1462,7 +1464,7 @@ private fun MiniPlayer(
                             enabled = state.queueSize > 1,
                             modifier = Modifier
                                 .padding(start = 8.dp)
-                                .size(if (compactBottomRow) 38.dp else 44.dp)
+                                .size(if (compactBottomRow) 38.dp else 48.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.secondaryContainer),
                         ) {
@@ -1484,11 +1486,12 @@ private fun MiniPlayer(
                 animationSpec = MotionSpec.spatialDefault(),
                 label = "m3MiniArtworkCorner",
             )
-            val m3PlayPauseCornerPercent by animateIntAsState(
-                targetValue = if (state.isPlaying) 32 else 50,
-                animationSpec = MotionSpec.spatialDefault(),
-                label = "m3MiniPlayPauseCorner",
-            )
+            // The play/pause button's shape used to morph (circle <->
+            // squircle) whenever playback state flipped — a tap target
+            // changing shape under the user's finger. Pinned to a circle;
+            // only its icon changes with state now. (The artwork's corner
+            // morph stays: it is not a tap target.)
+            val m3PlayPauseCornerPercent = 50
             val progressStateValue by progressState.collectAsStateWithLifecycle()
             val currentProgress = if (progressStateValue.durationMs > 0) {
                 (progressStateValue.positionMs.toFloat() / progressStateValue.durationMs).coerceIn(0f, 1f)
@@ -1583,7 +1586,7 @@ private fun MiniPlayer(
                         shape = RoundedCornerShape(percent = m3PlayPauseCornerPercent),
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (state.isBuffering) {
@@ -1604,7 +1607,7 @@ private fun MiniPlayer(
                         enabled = state.queueSize > 1,
                         modifier = Modifier
                             .padding(start = 6.dp)
-                            .size(40.dp)
+                            .size(48.dp)
                             .border(
                                 width = 1.2.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
@@ -1975,17 +1978,19 @@ private fun AddToPlaylistDialog(
                     TextButton(
                         enabled = newPlaylistName.isNotBlank(),
                         onClick = {
-                            val cleanName = newPlaylistName.trim()
-                            val existingPlaylist = sanitizedPlaylists.firstOrNull {
-                                it.mode == "custom" && it.title.equals(cleanName, ignoreCase = true)
+                            val cleanName = app.tunvio.data.playlist.PlaylistNames.cleaned(newPlaylistName)
+                            if (cleanName != null) {
+                                val existingPlaylist = sanitizedPlaylists.firstOrNull {
+                                    it.mode == "custom" && it.title.equals(cleanName, ignoreCase = true)
+                                }
+                                if (existingPlaylist == null) {
+                                    onCreate(cleanName)
+                                } else {
+                                    selectedPlaylistIds = setOf(existingPlaylist.id)
+                                    requestAdd(setOf(existingPlaylist.id))
+                                }
+                                showCreateDialog = false
                             }
-                            if (existingPlaylist == null) {
-                                onCreate(cleanName)
-                            } else {
-                                selectedPlaylistIds = setOf(existingPlaylist.id)
-                                requestAdd(setOf(existingPlaylist.id))
-                            }
-                            showCreateDialog = false
                         },
                     ) {
                         Text(stringResource(app.tunvio.R.string.add_create_and_add))
@@ -2037,6 +2042,33 @@ private fun AddToPlaylistDialog(
                 }
             }
 
+            // "New playlist" as a labelled row at the top of the picker —
+            // the header's bare "+" icon alone was too easy to miss, and
+            // creating a playlist from the player is a headline action.
+            // Opens the same name dialog as the "+" (and the Library's
+            // create button); confirming creates the playlist with this
+            // track already in it via onCreate.
+            Surface(
+                onClick = { showCreateDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Text(
+                        "New playlist",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
+            }
+
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -2062,7 +2094,7 @@ private fun AddToPlaylistDialog(
 
             if (sanitizedPlaylists.isEmpty()) {
                 Text(
-                    "No playlists yet. Create your first playlist below.",
+                    "No playlists yet. Create your first one with New playlist above.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2342,12 +2374,6 @@ private fun PlayerDownloadButton(track: PlayableTrack, buttonSize: Dp, iconSize:
     }
     val downloaded = isLocal || isDownloaded
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.82f else 1.0f,
-        animationSpec = MotionSpec.spatialSpring(),
-        label = "playerDownloadScale",
-    )
     LiquidGlassSurface(
         glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = interaction),
         onClick = {
@@ -2363,12 +2389,7 @@ private fun PlayerDownloadButton(track: PlayableTrack, buttonSize: Dp, iconSize:
         contentColor = if (downloaded) Color.Black else Color.White.copy(alpha = 0.90f),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        modifier = Modifier
-            .size(buttonSize)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
+        modifier = Modifier.size(buttonSize),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (isDownloading) {
@@ -3596,15 +3617,6 @@ private fun FullPlayer(
                                         ) {
                                             PlayerDownloadButton(track = track, buttonSize = 46.dp, iconSize = 24.dp)
                                             val likeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                                            val isLikePressed by likeInteraction.collectIsPressedAsState()
-                                            val likeScale by animateFloatAsState(
-                                                targetValue = if (isLikePressed) 0.78f else 1.0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                ),
-                                                label = "likeScale",
-                                            )
                                             LiquidGlassSurface(
                                                 glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = likeInteraction),
                                                 onClick = onToggleLiked,
@@ -3622,12 +3634,7 @@ private fun FullPlayer(
                                                 },
                                                 tonalElevation = 0.dp,
                                                 shadowElevation = 0.dp,
-                                                modifier = Modifier
-                                                    .size(46.dp)
-                                                    .graphicsLayer {
-                                                        scaleX = likeScale
-                                                        scaleY = likeScale
-                                                    },
+                                                modifier = Modifier.size(46.dp),
                                             ) {
                                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                     Icon(
@@ -3638,12 +3645,6 @@ private fun FullPlayer(
                                                 }
                                             }
                                             val lyricsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                                            val isLyricsPressed by lyricsInteraction.collectIsPressedAsState()
-                                            val lyricsScale by animateFloatAsState(
-                                                targetValue = if (isLyricsPressed) 0.82f else 1.0f,
-                                                animationSpec = MotionSpec.spatialSpring(),
-                                                label = "lyricsScale",
-                                            )
                                             LiquidGlassSurface(
                                                 glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = lyricsInteraction),
                                                 onClick = { onTabChange(FullPlayerTab.LYRICS) },
@@ -3653,12 +3654,7 @@ private fun FullPlayer(
                                                 contentColor = Color.White.copy(alpha = 0.90f),
                                                 tonalElevation = 0.dp,
                                                 shadowElevation = 0.dp,
-                                                modifier = Modifier
-                                                    .size(46.dp)
-                                                    .graphicsLayer {
-                                                        scaleX = lyricsScale
-                                                        scaleY = lyricsScale
-                                                    },
+                                                modifier = Modifier.size(46.dp),
                                             ) {
                                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                     Icon(
@@ -3672,12 +3668,6 @@ private fun FullPlayer(
                                             // under the transport row; in the Tunvio
                                             // layout it is a plain icon button here.
                                             val audioInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                                            val isAudioPressed by audioInteraction.collectIsPressedAsState()
-                                            val audioScale by animateFloatAsState(
-                                                targetValue = if (isAudioPressed) 0.82f else 1.0f,
-                                                animationSpec = MotionSpec.spatialSpring(),
-                                                label = "audioControlsScale",
-                                            )
                                             LiquidGlassSurface(
                                                 glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = audioInteraction),
                                                 onClick = { showAudioControls = true },
@@ -3687,12 +3677,7 @@ private fun FullPlayer(
                                                 contentColor = Color.White.copy(alpha = 0.90f),
                                                 tonalElevation = 0.dp,
                                                 shadowElevation = 0.dp,
-                                                modifier = Modifier
-                                                    .size(46.dp)
-                                                    .graphicsLayer {
-                                                        scaleX = audioScale
-                                                        scaleY = audioScale
-                                                    },
+                                                modifier = Modifier.size(46.dp),
                                             ) {
                                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                     Icon(
@@ -3706,12 +3691,6 @@ private fun FullPlayer(
                                             // as the header overflow (share, add to
                                             // playlist, watch video, …).
                                             val moreInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                                            val isMorePressed by moreInteraction.collectIsPressedAsState()
-                                            val moreScale by animateFloatAsState(
-                                                targetValue = if (isMorePressed) 0.82f else 1.0f,
-                                                animationSpec = MotionSpec.spatialSpring(),
-                                                label = "playerMoreScale",
-                                            )
                                             LiquidGlassSurface(
                                                 glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = moreInteraction),
                                                 onClick = { showTrackMenu = true },
@@ -3721,12 +3700,7 @@ private fun FullPlayer(
                                                 contentColor = Color.White.copy(alpha = 0.90f),
                                                 tonalElevation = 0.dp,
                                                 shadowElevation = 0.dp,
-                                                modifier = Modifier
-                                                    .size(46.dp)
-                                                    .graphicsLayer {
-                                                        scaleX = moreScale
-                                                        scaleY = moreScale
-                                                    },
+                                                modifier = Modifier.size(46.dp),
                                             ) {
                                                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                                     Icon(
@@ -4267,15 +4241,6 @@ private fun FullPlayerLandscape(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val likeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val isLikePressed by likeInteraction.collectIsPressedAsState()
-                    val likeScale by animateFloatAsState(
-                        targetValue = if (isLikePressed) 0.78f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                        label = "landscapeLikeScale",
-                    )
                     LiquidGlassSurface(
                         glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = likeInteraction),
                         onClick = onToggleLiked,
@@ -4293,12 +4258,7 @@ private fun FullPlayerLandscape(
                         },
                         tonalElevation = 0.dp,
                         shadowElevation = 0.dp,
-                        modifier = Modifier
-                            .size(50.dp)
-                            .graphicsLayer {
-                                scaleX = likeScale
-                                scaleY = likeScale
-                            },
+                        modifier = Modifier.size(50.dp),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
@@ -4310,12 +4270,6 @@ private fun FullPlayerLandscape(
                     }
 
                     val lyricsInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val isLyricsPressed by lyricsInteraction.collectIsPressedAsState()
-                    val lyricsScale by animateFloatAsState(
-                        targetValue = if (isLyricsPressed) 0.82f else 1.0f,
-                        animationSpec = MotionSpec.spatialSpring(),
-                        label = "landscapeLyricsScale",
-                    )
                     LiquidGlassSurface(
                         glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = lyricsInteraction),
                         onClick = { onTabChange(FullPlayerTab.LYRICS) },
@@ -4325,12 +4279,7 @@ private fun FullPlayerLandscape(
                         contentColor = Color.White.copy(alpha = 0.90f),
                         tonalElevation = 0.dp,
                         shadowElevation = 0.dp,
-                        modifier = Modifier
-                            .size(50.dp)
-                            .graphicsLayer {
-                                scaleX = lyricsScale
-                                scaleY = lyricsScale
-                            },
+                        modifier = Modifier.size(50.dp),
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
@@ -4709,12 +4658,6 @@ private fun PlayerRoundIconButton(
     iconSize: Dp,
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val isPressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.85f else 1.0f,
-        animationSpec = MotionSpec.spatialSpring(),
-        label = "transportRoundScale",
-    )
     LiquidGlassSurface(
         glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current, LiquidGlassPreset.PlayerControls, interactionSource = interaction),
         onClick = onClick,
@@ -4724,12 +4667,7 @@ private fun PlayerRoundIconButton(
         contentColor = Color.White.copy(alpha = 0.94f),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        modifier = Modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
+        modifier = Modifier.size(size),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, description, Modifier.size(iconSize))
@@ -4769,15 +4707,6 @@ private fun TunvioTransportControls(state: MusicPlayerState, player: MusicPlayer
             iconSize = 30.dp,
         )
         val playInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        val isPlayPressed by playInteraction.collectIsPressedAsState()
-        val playScale by animateFloatAsState(
-            targetValue = if (isPlayPressed) 0.9f else 1.0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-            label = "tunvioPlayScale",
-        )
         Surface(
             onClick = player::togglePlayPause,
             interactionSource = playInteraction,
@@ -4785,12 +4714,7 @@ private fun TunvioTransportControls(state: MusicPlayerState, player: MusicPlayer
             color = Color.White,
             contentColor = Color.Black,
             shadowElevation = 10.dp,
-            modifier = Modifier
-                .size(72.dp)
-                .graphicsLayer {
-                    scaleX = playScale
-                    scaleY = playScale
-                },
+            modifier = Modifier.size(72.dp),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (state.isBuffering) {
@@ -4831,23 +4755,8 @@ private fun TunvioTransportControls(state: MusicPlayerState, player: MusicPlayer
 @Composable
 private fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTranslucent: Boolean = false) {
     val prevInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val isPrevPressed by prevInteraction.collectIsPressedAsState()
-    val prevScale by animateFloatAsState(if (isPrevPressed) 0.85f else 1.0f, MotionSpec.spatialSpring(), label = "prevScale")
-
     val playInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val isPlayPressed by playInteraction.collectIsPressedAsState()
-    val playScale by animateFloatAsState(
-        targetValue = if (isPlayPressed) 0.88f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
-        label = "playScale",
-    )
-
     val nextInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val isNextPressed by nextInteraction.collectIsPressedAsState()
-    val nextScale by animateFloatAsState(if (isNextPressed) 0.85f else 1.0f, MotionSpec.spatialSpring(), label = "nextScale")
 
     // Adaptive transport row: fixed 58+188+58dp used to overflow narrow
     // screens (320dp class + parent padding), clipping the side buttons so
@@ -4875,12 +4784,7 @@ private fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTranslu
             contentColor = if (isTranslucent) Color.White.copy(alpha = 0.94f) else MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
-            modifier = Modifier
-                .size(sideSize)
-                .graphicsLayer {
-                    scaleX = prevScale
-                    scaleY = prevScale
-                },
+            modifier = Modifier.size(sideSize),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.SkipPrevious, "Previous", Modifier.size(if (isTranslucent) 28.dp else 31.dp))
@@ -4913,11 +4817,7 @@ private fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTranslu
             shadowElevation = 0.dp,
             modifier = Modifier
                 .width(pillWidth)
-                .height(if (isTranslucent) 56.dp else 60.dp)
-                .graphicsLayer {
-                    scaleX = playScale
-                    scaleY = playScale
-                },
+                .height(if (isTranslucent) 56.dp else 60.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -4951,12 +4851,7 @@ private fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTranslu
             contentColor = if (isTranslucent) Color.White.copy(alpha = 0.94f) else MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
-            modifier = Modifier
-                .size(sideSize)
-                .graphicsLayer {
-                    scaleX = nextScale
-                    scaleY = nextScale
-                },
+            modifier = Modifier.size(sideSize),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.SkipNext, "Next", Modifier.size(if (isTranslucent) 28.dp else 31.dp))
@@ -4978,10 +4873,6 @@ private fun PlayerModeButton(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) 0.92f else 1f, MotionSpec.spatialSpring(), label = "modePress",
-    )
     val container by animateColorAsState(
         if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.86f)
         else liquidGlassContainerColor(background), label = "modeContainer",
@@ -4998,10 +4889,6 @@ glassModifier = Modifier.liquidGlassChrome(CircleShape, LocalLiquidGlass.current
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .semantics {
                 selected = active
                 stateDescription = description

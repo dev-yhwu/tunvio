@@ -607,6 +607,9 @@
     <string name="pd_subtitle_local">%1$d songs • %2$s</string>
     <string name="pd_share_link">Share link</string>
     <string name="pd_share_link_copied">Link copied</string>
+    <string name="pd_share_playlist">Share playlist</string>
+    <string name="pd_share_preparing">Getting share link…</string>
+    <string name="pd_share_failed">Couldn\'t get a share link — check your connection and try again.</string>
     <string name="pd_track_count">%1$d tracks</string>
     <string name="pd_tracks_label">Tracks</string>
     <string name="pd_loading">Loading tracks…</string>

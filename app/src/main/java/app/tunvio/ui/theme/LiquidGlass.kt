@@ -570,6 +570,7 @@ fun Modifier.liquidGlass(
     interactive: Boolean = true,
     highlight: Highlight = Highlight.Default,
     forceDark: Boolean = false,
+    pressedScale: Float = 1.12f,
 ): Modifier {
     if (!LocalLiquidGlass.current) {
         return this
@@ -591,6 +592,7 @@ fun Modifier.liquidGlass(
         luminanceAnimation = 0.5f,
         shape = shape,
         interaction = if (interactive) interaction else null,
+        pressedScale = pressedScale,
         highlight = highlight,
     )
 }
@@ -607,6 +609,7 @@ fun Modifier.liquidGlass(
     minScrim: Float = GlassRecipe.MIN_SCRIM,
     maxScrim: Float = GlassRecipe.MAX_SCRIM,
     forceDark: Boolean = false,
+    pressedScale: Float = 1.04f,
 ): Modifier {
     if (!LocalLiquidGlass.current || !isLiquidGlassBackdropSupported()) {
         return this
@@ -622,7 +625,7 @@ fun Modifier.liquidGlass(
         luminanceAnimation = luminanceAnimation,
         shape = shape,
         interaction = if (interactive) interaction else null,
-        pressedScale = 1.04f,
+        pressedScale = pressedScale,
         blurScale = blurScale,
         minScrim = minScrim,
         maxScrim = maxScrim,
@@ -794,6 +797,16 @@ fun Modifier.liquidGlassChrome(
         interactive = preset != LiquidGlassPreset.BottomNavigation && preset != LiquidGlassPreset.Header,
         highlight = Highlight.Default,
         forceDark = shouldForceDark,
+        // Player controls must not change size under the finger: the
+        // interactive glass press-grow (12% on a bouncy spring) made the
+        // Now Playing buttons visibly swell and drift while tapping, so
+        // a tap aimed at a button's edge landed on its neighbour. The
+        // press glow/blur still reacts; the size does not. Other presets
+        // keep the grow — they are not dense control rows.
+        pressedScale = if (
+            preset == LiquidGlassPreset.PlayerControls ||
+            preset == LiquidGlassPreset.FloatingControls
+        ) 1f else 1.12f,
     )
 }
 

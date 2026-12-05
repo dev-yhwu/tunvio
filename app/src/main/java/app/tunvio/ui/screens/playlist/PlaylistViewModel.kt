@@ -81,6 +81,7 @@ class PlaylistViewModel @Inject constructor(
     private val localMusicLibrary: app.tunvio.data.localmusic.LocalMusicLibrary,
     private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository,
     private val backendPreferences: app.tunvio.data.backend.BackendPreferences,
+    private val librarySyncManager: app.tunvio.data.backend.LibrarySyncManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlaylistUiState())
@@ -91,6 +92,21 @@ class PlaylistViewModel @Inject constructor(
      *  detail screen shows its Share link row only for ids present. */
     val shareTokens: StateFlow<Map<String, String>> = backendPreferences.shareTokens
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * The share URL for [playlistId], fetching one first if the
+     * background sync hasn't handed a token back yet: runs one forced
+     * library sync, then re-reads the stored tokens. Returns null when
+     * no link can be produced (offline, not registered, backend
+     * unreachable) — the caller must say so plainly, never invent one.
+     */
+    suspend fun shareUrlFor(playlistId: Long): String? {
+        val key = playlistId.toString()
+        app.tunvio.data.backend.PlaylistShareLink.urlFor(shareTokens.value[key])?.let { return it }
+        if (!librarySyncManager.syncLibraryNow()) return null
+        val fresh = backendPreferences.shareTokens.first()
+        return app.tunvio.data.backend.PlaylistShareLink.urlFor(fresh[key])
+    }
 
     init {
         load()
@@ -305,9 +321,9 @@ class PlaylistViewModel @Inject constructor(
     fun dismissCreateDialog() = _uiState.update { it.copy(createDialogVisible = false) }
 
     fun createCustomPlaylist(title: String) {
-        if (title.isBlank()) return
+        val cleanTitle = app.tunvio.data.playlist.PlaylistNames.cleaned(title) ?: return
         viewModelScope.launch {
-            val playlist = playlistRepository.createCustom(title)
+            val playlist = playlistRepository.createCustom(cleanTitle)
             _uiState.update {
                 it.copy(
                     createDialogVisible = false,

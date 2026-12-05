@@ -136,6 +136,7 @@ import app.tunvio.data.generate.GeneratedTrack
 import app.tunvio.data.localmusic.LocalFolderGrouping
 import app.tunvio.data.playlist.LIKED_SONGS_MODE
 import app.tunvio.data.playlist.LOCAL_SONGS_MODE
+import app.tunvio.data.playlist.isYouTubeOnly
 import app.tunvio.data.generate.isLocalFile
 import app.tunvio.data.playlist.SavedPlaylist
 import app.tunvio.playback.toPlayableTrack
@@ -260,6 +261,8 @@ fun PlaylistDetailScreen(
     var menuTarget by remember { mutableStateOf<GeneratedTrack?>(null) }
     var overflowMenuOpen by remember { mutableStateOf(false) }
     val shareTokens by viewModel.shareTokens.collectAsStateWithLifecycle()
+    var shareBusy by remember(playlistId) { mutableStateOf(false) }
+    val shareScope = rememberCoroutineScope()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var sortMenuOpen by remember { mutableStateOf(false) }
     val savedSort = remember(playlistId) { PlaylistSortMemory.load(context, playlistId) }
@@ -474,13 +477,21 @@ fun PlaylistDetailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    // Share link row — only when the backend library
-                    // sync has handed back a share token for this
-                    // playlist. Tap shares the public link; the copy
-                    // button puts it on the clipboard.
+                    // Share UI — the user's own playlists only (the
+                    // backend sync never takes Liked Songs, Local Songs
+                    // or YouTube-only mirrors, so those can never have
+                    // a link). With a token: the link row (tap shares,
+                    // copy button copies). Without one: a Share button
+                    // that runs the sync first and only then shares —
+                    // if no link comes back it says so plainly instead
+                    // of sharing a dead URL.
                     val shareToken = shareTokens[playlistId.toString()]
-                    if (shareToken != null) {
-                        val shareUrl = "https://tunvio-backend.vercel.app/p/$shareToken"
+                    val existingShareUrl = app.tunvio.data.backend.PlaylistShareLink.urlFor(shareToken)
+                    val isShareable = playlist.mode != LIKED_SONGS_MODE &&
+                        playlist.mode != LOCAL_SONGS_MODE &&
+                        !playlist.isYouTubeOnly
+                    if (existingShareUrl != null) {
+                        val shareUrl = existingShareUrl
                         Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier
@@ -535,6 +546,56 @@ fun PlaylistDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
+                        }
+                    } else if (isShareable) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .clickable(enabled = !shareBusy) {
+                                    shareBusy = true
+                                    shareScope.launch {
+                                        val url = viewModel.shareUrlFor(playlistId)
+                                        shareBusy = false
+                                        if (url != null) {
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, url)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, null))
+                                        } else {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                context.getString(app.tunvio.R.string.pd_share_failed),
+                                                android.widget.Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (shareBusy) {
+                                        app.tunvio.R.string.pd_share_preparing
+                                    } else {
+                                        app.tunvio.R.string.pd_share_playlist
+                                    },
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
 
