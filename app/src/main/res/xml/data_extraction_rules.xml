@@ -2,8 +2,14 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
+        <!-- See backup_rules.xml: the katmusic_prefs DataStore holds
+             live backend session tokens and stays off cloud backup. -->
+        <exclude domain="file" path="datastore/katmusic_prefs.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
+        <!-- Device-to-device transfer must not carry a live session
+             either; the new phone signs in and pulls its library. -->
+        <exclude domain="file" path="datastore/katmusic_prefs.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

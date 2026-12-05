@@ -107,4 +107,53 @@ class BackendPayloadsTest {
     fun shareTokensAbsentMeansEmpty() {
         assertTrue(BackendPayloads.shareTokensFrom(JSONObject("""{"ok":true}""")).isEmpty())
     }
+
+    @Test
+    fun parseLibraryReadsLikesAndPlaylistsInSyncShapes() {
+        val json = JSONObject(
+            """
+            {
+              "likes": [
+                {"videoId": "abc123", "title": "Mist", "artist": "EsDeeKid"},
+                {"videoId": "", "title": "Local Rip", "artist": "Unknown", "durationSec": 95}
+              ],
+              "playlists": [
+                {"id": "1730000000000", "name": "Gym", "tracks": [
+                  {"videoId": "xyz", "title": "Tartan", "artist": "EsDeeKid"}
+                ]},
+                {"id": "1730000000001", "name": "Empty", "tracks": []}
+              ]
+            }
+            """.trimIndent(),
+        )
+        val library = BackendPayloads.parseLibrary(json)
+        assertEquals(2, library.likes.size)
+        assertEquals("abc123", library.likes[0].videoId)
+        assertEquals(95, library.likes[1].durationSec)
+        assertEquals(2, library.playlists.size)
+        assertEquals("1730000000000", library.playlists[0].id)
+        assertEquals("Gym", library.playlists[0].name)
+        assertEquals("Tartan", library.playlists[0].tracks.single().title)
+        assertTrue(library.playlists[1].tracks.isEmpty())
+    }
+
+    @Test
+    fun parseLibraryToleratesMissingAndMalformedEntries() {
+        val empty = BackendPayloads.parseLibrary(JSONObject("""{"ok":true}"""))
+        assertTrue(empty.likes.isEmpty())
+        assertTrue(empty.playlists.isEmpty())
+
+        val messy = BackendPayloads.parseLibrary(
+            JSONObject(
+                """{"likes": [{"videoId": "v"}, {"title": "Kept", "artist": "A"}],
+                   "playlists": [{"name": "No id"}, {"id": "9", "name": "Ok"}]}""",
+            ),
+        )
+        // A track with neither title nor artist is skipped; one with a
+        // title survives even without a videoId.
+        assertEquals(1, messy.likes.size)
+        assertEquals("Kept", messy.likes.single().title)
+        // A playlist without an id can't be restored under a stable id.
+        assertEquals(listOf("9"), messy.playlists.map { it.id })
+    }
 }

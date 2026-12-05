@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Tunvio network policy (v1.17.0): HTTPS everywhere. Cleartext is
+    permitted ONLY for loopback, which is what the code already assumed
+    (see InnerTubeXStreamExtractor's trust-manager note, the local
+    download/remux loopback server, and localhost HTTP addons). User
+    features that speak cleartext to arbitrary hosts (Jam ws:// servers,
+    non-localhost HTTP addons) are intentionally NOT exempted — the
+    platform now refuses those connections instead of letting them be
+    tampered with on an untrusted network.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

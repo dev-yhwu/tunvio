@@ -364,6 +364,43 @@ class PlaylistRepository @Inject constructor(
         )
     }
 
+    /**
+     * Recreates a playlist under a SPECIFIC id — the library restore
+     * (v1.17.0) bringing back a playlist this account created on another
+     * device. Server ids are the origin device's local ids (the sync
+     * payload sends `id.toString()`), so restoring under the same id
+     * keeps the playlist's backend share token valid. Unlike [save]
+     * this never suffixes the title and never generates a fresh id.
+     * Returns null when a playlist with that id already exists (the
+     * caller merges into it instead) or the write fails.
+     */
+    suspend fun createRestoredPlaylist(
+        id: Long,
+        title: String,
+        tracks: List<GeneratedTrack>,
+    ): SavedPlaylist? = saveMutex.withLock {
+        awaitStartupSync()
+        if (dao.getById(id) != null) return@withLock null
+        val entity = SavedPlaylistEntity(
+            id = id,
+            title = title.ifBlank { "Playlist" },
+            subtitle = "Custom playlist",
+            mode = "custom",
+            tracksJson = json.encodeToString(tracks.map { it.toStored() }),
+            // Server ids are the origin device's creation-time millis.
+            createdAtMillis = id,
+        )
+        return@withLock try {
+            dao.upsert(entity)
+            syncPublicMirror()
+            _changes.tryEmit(Unit)
+            entity.toDomain()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to restore playlist $id", e)
+            null
+        }
+    }
+
     suspend fun rename(id: Long, title: String): SavedPlaylist? {
         awaitStartupSync()
         val entity = dao.getById(id) ?: return null

@@ -141,6 +141,11 @@ object NetworkModule {
         }
 
         private fun log(request: Request, elapsedMs: Long, status: Int) {
+            // Debug builds only: in release this wrote a per-request
+            // host + videoId trail (effectively the listening history)
+            // to logcat, readable by any app with log access on old
+            // Android and by anyone with the device in hand (v1.17.0).
+            if (!BuildConfig.DEBUG) return
             val host = request.url.host
             val priority = when {
                 host.contains("googlevideo") || host.contains("youtubei") || host.contains("youtube.com") -> "playback"

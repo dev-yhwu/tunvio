@@ -14,6 +14,7 @@ sealed class Screen(val route: String) {
     data object SignIn : Screen("sign_in")
     data object SignUp : Screen("sign_up")
     data object ForgotPassword : Screen("forgot_password")
+    data object TastePick : Screen("taste_pick")
     data object MainShell : Screen("main_shell")
 
     // Bottom-nav swipeable tabs (Home module wires these + the pager together)

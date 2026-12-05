@@ -122,6 +122,56 @@ object BackendPayloads {
     }
 
     /**
+     * Decodes a GET /api/library response — the server's copy of the
+     * user's library, in exactly the shapes the sync payloads use:
+     * `{ "likes": [track…], "playlists": [{id, name, tracks: […]}] }`.
+     * Tolerant by design: missing arrays decode as empty, malformed
+     * entries are skipped, so a partial server answer still restores
+     * what it can.
+     */
+    fun parseLibrary(json: JSONObject): LibraryData {
+        fun track(obj: JSONObject?): SyncTrack? {
+            obj ?: return null
+            val title = obj.optString("title")
+            val artist = obj.optString("artist")
+            if (title.isBlank() && artist.isBlank()) return null
+            return SyncTrack(
+                videoId = obj.optString("videoId"),
+                title = title,
+                artist = artist,
+                durationSec = if (obj.has("durationSec")) obj.optInt("durationSec") else null,
+            )
+        }
+        val likes = mutableListOf<SyncTrack>()
+        json.optJSONArray("likes")?.let { array ->
+            for (i in 0 until array.length()) {
+                track(array.optJSONObject(i))?.let { likes.add(it) }
+            }
+        }
+        val playlists = mutableListOf<SyncPlaylist>()
+        json.optJSONArray("playlists")?.let { array ->
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val tracks = mutableListOf<SyncTrack>()
+                item.optJSONArray("tracks")?.let { trackArray ->
+                    for (j in 0 until trackArray.length()) {
+                        track(trackArray.optJSONObject(j))?.let { tracks.add(it) }
+                    }
+                }
+                playlists.add(
+                    SyncPlaylist(
+                        id = id,
+                        name = item.optString("name"),
+                        tracks = tracks,
+                    ),
+                )
+            }
+        }
+        return LibraryData(likes = likes, playlists = playlists)
+    }
+
+    /**
      * Extracts per-playlist share tokens from a /api/sync/playlists
      * response, tolerating either shape the backend may use:
      * `{"playlists":[{"id":..,"shareToken":..}]}` or
@@ -151,6 +201,12 @@ object BackendPayloads {
         return tokens
     }
 }
+
+/** The server's copy of one user's library (GET /api/library). */
+data class LibraryData(
+    val likes: List<BackendPayloads.SyncTrack>,
+    val playlists: List<BackendPayloads.SyncPlaylist>,
+)
 
 /**
  * The fork's one line to the Tunvio backend (guest registry + listening
@@ -246,6 +302,29 @@ class TunvioBackendClient @Inject constructor(
             body = BackendPayloads.playlistsJson(playlists),
             token = token,
         )
+    }
+
+    /**
+     * Pulls the server's copy of the user's library (GET /api/library)
+     * for the restore-on-sign-in path. Returns null on ANY failure —
+     * offline, a 404 while the endpoint is still deploying, or a dead
+     * session (a 401 drops a held account session exactly like
+     * [postAuthed] does, so the app falls back to the guest identity).
+     * Never throws.
+     */
+    suspend fun fetchLibrary(): LibraryData? {
+        if (!ensureRegistered()) return null
+        val token = preferences.current().effectiveToken ?: return null
+        val raw = getRaw(path = "/api/library", token = token) ?: return null
+        if (raw.statusCode == 401) {
+            if (preferences.current().isAccountSignedIn) {
+                preferences.clearAccountSession()
+            }
+            return null
+        }
+        if (raw.statusCode !in 200..299) return null
+        val json = raw.json ?: return null
+        return BackendPayloads.parseLibrary(json)
     }
 
     // ------------------------------------------------------------------
@@ -352,6 +431,30 @@ class TunvioBackendClient @Inject constructor(
                 val builder = Request.Builder()
                     .url(BACKEND_BASE_URL + path)
                     .post(body.toRequestBody(JSON_MEDIA_TYPE))
+                if (token != null) builder.header("Authorization", "Bearer $token")
+                httpClient.newCall(builder.build()).execute().use { response ->
+                    val text = response.body?.string()
+                    val json = text?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    RawResponse(
+                        statusCode = response.code,
+                        json = json,
+                        errorCode = json?.optString("error")?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }.getOrNull()
+        }
+
+    /**
+     * GETs [path] with an optional bearer token and returns the raw
+     * outcome, or null on a transport failure. The read-side twin of
+     * [postRaw]; runs on IO, swallows everything.
+     */
+    private suspend fun getRaw(path: String, token: String?): RawResponse? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = Request.Builder()
+                    .url(BACKEND_BASE_URL + path)
+                    .get()
                 if (token != null) builder.header("Authorization", "Bearer $token")
                 httpClient.newCall(builder.build()).execute().use { response ->
                     val text = response.body?.string()

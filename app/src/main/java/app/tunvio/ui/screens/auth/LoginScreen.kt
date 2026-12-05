@@ -89,8 +89,6 @@ fun LoginScreen(
     onOpenSignIn: (() -> Unit)? = null,
     onOpenSignUp: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
-    onLegacyFriendlyModeChange: (Boolean) -> Unit = {},
-    isLegacyFriendlyMode: Boolean = true,
 ) {
     val context = LocalContext.current
     var restoreReadError by remember { mutableStateOf<String?>(null) }
@@ -171,54 +169,6 @@ fun LoginScreen(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(36.dp))
-                Text(
-                    "CHOOSE YOUR EXPERIENCE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF8A8A8A),
-                    letterSpacing = 1.6.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                // Classic/Modern picker, restyled as one slim monochrome
-                // segmented control (same setting, same callbacks).
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF161616))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    ExperienceSegment(
-                        title = "Classic",
-                        selected = isLegacyFriendlyMode,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onLegacyFriendlyModeChange(true) },
-                    )
-                    ExperienceSegment(
-                        title = "Modern",
-                        selected = !isLegacyFriendlyMode,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onLegacyFriendlyModeChange(false) },
-                    )
-                }
-                Spacer(Modifier.height(9.dp))
-                androidx.compose.animation.AnimatedContent(
-                    targetState = isLegacyFriendlyMode,
-                    label = "experiencePreferenceDescription",
-                ) { classic ->
-                    Text(
-                        text = if (classic) {
-                            "Classic keeps the interface straightforward and reduces visual effects on older devices."
-                        } else {
-                            "Modern enables the floating glass navigation and richer surface treatments."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF8A8A8A),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Spacer(Modifier.height(30.dp))
 
                 // Tunvio's own account (optional): username + password
                 // against our backend, so likes/playlists sync under
@@ -319,29 +269,5 @@ fun LoginScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ExperienceSegment(
-    title: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) Color.White else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) Color.Black else Color(0xFFBDBDBD),
-        )
     }
 }

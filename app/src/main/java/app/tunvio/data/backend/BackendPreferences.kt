@@ -72,6 +72,7 @@ class BackendPreferences @Inject constructor(
         val ACCOUNT_TOKEN = stringPreferencesKey("backend_account_token")
         val ACCOUNT_USERNAME = stringPreferencesKey("backend_account_username")
         val LAST_ACCOUNT_USERNAME = stringPreferencesKey("backend_last_account_username")
+        val LIBRARY_HYDRATED_FOR_USER_ID = stringPreferencesKey("backend_library_hydrated_for_user_id")
     }
 
     /**
@@ -168,5 +169,19 @@ class BackendPreferences @Inject constructor(
             it.remove(Keys.ACCOUNT_TOKEN)
             it.remove(Keys.ACCOUNT_USERNAME)
         }
+    }
+
+    /**
+     * The effective user id this install has already pulled the server
+     * library for (see LibrarySyncManager.restoreIfNeeded), or null when
+     * no successful pull has happened yet. The sync's wipe gate compares
+     * this against the CURRENT effective user id: a new sign-in (or a
+     * fresh install) must pull before it may push.
+     */
+    suspend fun libraryHydratedForUserId(): String? =
+        dataStore.data.recoverPreferences("BackendPreferences").first()[Keys.LIBRARY_HYDRATED_FOR_USER_ID]?.takeIf { it.isNotBlank() }
+
+    suspend fun setLibraryHydratedForUserId(userId: String) {
+        dataStore.edit { it[Keys.LIBRARY_HYDRATED_FOR_USER_ID] = userId }
     }
 }

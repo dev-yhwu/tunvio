@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="downloads_restore_prefs.xml" />
+    <!-- The shared preferences DataStore (katmusic_prefs) holds the
+         Tunvio backend session tokens. It must never ride along in a
+         Google cloud backup: a restored token on another device would
+         be a live session hand-off. Settings are re-creatable; the
+         user simply signs in again on the new device (v1.17.0). -->
+    <exclude domain="file" path="datastore/katmusic_prefs.preferences_pb" />
 </full-backup-content>

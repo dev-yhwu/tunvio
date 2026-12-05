@@ -56,7 +56,6 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -3554,6 +3553,12 @@ private fun FullPlayer(
                                     // action buttons squeezed at the right edge,
                                     // the upstream KatMusic arrangement). Actions
                                     // now live in their own centred row below.
+                                    // v1.17.0: no marquee anywhere here, and the
+                                    // actions row must stay a SIBLING of the
+                                    // artist row — a slipped brace once nested
+                                    // it inside the artist row's basicMarquee,
+                                    // which scrolled the buttons sideways on
+                                    // a loop, forever un-tappable mid-slide.
                                     Text(
                                         track.title,
                                         style = MaterialTheme.typography.headlineMedium.copy(
@@ -3567,7 +3572,6 @@ private fun FullPlayer(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 4.dp)
-                                            .basicMarquee(iterations = Int.MAX_VALUE),
                                     )
                                             Spacer(Modifier.height(4.dp))
                                             val splitArtists = remember(track.artist) {
@@ -3575,8 +3579,7 @@ private fun FullPlayer(
                                             }
                                             Row(
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .basicMarquee(iterations = Int.MAX_VALUE),
+                                                    .fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.Center,
                                             ) {
@@ -3607,6 +3610,7 @@ private fun FullPlayer(
                                                         )
                                                     }
                                                 }
+                                            }
 
                                         Spacer(Modifier.height(14.dp))
 
@@ -3711,7 +3715,6 @@ private fun FullPlayer(
                                                 }
                                             }
                                         }
-                                    }
                                     Spacer(Modifier.height(10.dp))
                                     SeekBar(
                                         progressState = progressState,
@@ -4192,7 +4195,6 @@ private fun FullPlayerLandscape(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .basicMarquee(iterations = Int.MAX_VALUE),
                     )
                     Spacer(Modifier.height(4.dp))
                     val splitArtists = remember(track.artist) {
@@ -4200,8 +4202,7 @@ private fun FullPlayerLandscape(
                     }
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .basicMarquee(iterations = Int.MAX_VALUE),
+                            .fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         splitArtists.forEachIndexed { index, artName ->

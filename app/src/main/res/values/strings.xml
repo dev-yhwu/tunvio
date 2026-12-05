@@ -1148,6 +1148,10 @@
     <string name="login_tagline">Your music, your way — powered by YouTube Music</string>
     <string name="login_yt">Login with YouTube Music</string>
     <string name="login_guest">Continue as Guest</string>
+    <string name="taste_title">Who do you love?</string>
+    <string name="taste_subtitle">Pick at least %1$d artists. Your Home starts with them — and it only gets better as you listen.</string>
+    <string name="taste_counter">%1$d of %2$d picked</string>
+    <string name="taste_next">Next</string>
     <string name="login_guest_desc">Guest mode works fully offline with local recommendations. Connect Last.fm anytime in Settings to sync scrobbles.</string>
     <string name="guest_name_title">What should we call you?</string>
     <string name="guest_name_body">Pick a name for your guest profile. It shows on the Tunvio stats and helps your listening count as yours.</string>

@@ -35,6 +35,7 @@ class PopularShowsFeedTest {
     private val podcastRepository: PodcastRepository = mockk(relaxed = true)
     private val settingsPreferences: SettingsPreferences = mockk(relaxed = true)
     private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository = mockk(relaxed = true)
+    private val tastePickPreferences: app.tunvio.data.local.TastePickPreferences = mockk(relaxed = true)
 
     private fun createRepository(): FeedRepository {
         return FeedRepository(
@@ -46,6 +47,7 @@ class PopularShowsFeedTest {
             podcastRepository,
             settingsPreferences,
             songPlayStatsRepository,
+            tastePickPreferences,
         )
     }
 
@@ -63,6 +65,7 @@ class PopularShowsFeedTest {
     @Before
     fun setUp() {
         coEvery { settingsPreferences.settings } returns MutableStateFlow(MiscSettings(podcastsEnabled = true))
+        coEvery { tastePickPreferences.current() } returns app.tunvio.data.local.TastePickState()
         coEvery { homeRepository.fetchRecentTracks(any(), any(), any(), any()) } returns Result.success(
             app.tunvio.data.repository.RecentTracksPage(
                 nowPlaying = null,

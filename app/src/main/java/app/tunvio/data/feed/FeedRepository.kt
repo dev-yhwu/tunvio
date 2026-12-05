@@ -136,6 +136,7 @@ class FeedRepository @Inject constructor(
     private val podcastRepository: PodcastRepository,
     private val settingsPreferences: SettingsPreferences,
     private val songPlayStatsRepository: SongPlayStatsRepository,
+    private val tastePickPreferences: app.tunvio.data.local.TastePickPreferences,
 ) {
     private var cachedFeed: FeedData? = null
     private var cachedKey: String? = null
@@ -295,12 +296,31 @@ class FeedRepository @Inject constructor(
             val max = raw.values.maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
             raw.mapValues { (_, value) -> (value / max).coerceIn(0.0, 1.0) }
         }
+        // First-launch taste picks (v1.17.0) join the local affinity at
+        // full strength: the artists the user explicitly chose on day
+        // one are an honest taste signal (NOT fabricated play stats —
+        // the stats tables are untouched), and they are what lets a
+        // fresh install's Home lead with the user's artists instead of
+        // anonymous regional browse.
+        val tasteAffinityKeys = app.tunvio.data.local.TastePick.affinityKeys(
+            runCatching { tastePickPreferences.current().artists }.getOrDefault(emptySet()),
+        )
+        val localAffinityWithTaste = if (tasteAffinityKeys.isEmpty()) {
+            localAffinity
+        } else {
+            localAffinity + tasteAffinityKeys.associateWith { key ->
+                maxOf(localAffinity[key] ?: 0.0, 1.0)
+            }
+        }
 
         // Personal-first Home (v1.14.0): the signals that decide whether
         // the generic locale browse may lead the page at all. Everything
         // here is on-device data — play stats and the local library —
         // plus the taste profile's own affinity keys when it has any.
-        val hasLocalSignals = localStats.isNotEmpty() || localLibrary.isNotEmpty()
+        // Taste picks count as a local signal: a user who picked five
+        // artists has told the app what Home should lead with.
+        val hasLocalSignals = localStats.isNotEmpty() || localLibrary.isNotEmpty() ||
+            tasteAffinityKeys.isNotEmpty()
         // His most-played artists by the same listening weight as the
         // affinity map, strongest first, display names preserved.
         val localTopArtistNames = run {
@@ -319,7 +339,7 @@ class FeedRepository @Inject constructor(
             weights.entries.sortedByDescending { it.value }.mapNotNull { display[it.key] }
         }
         val personalArtistKeys = buildSet {
-            addAll(localAffinity.keys)
+            addAll(localAffinityWithTaste.keys)
             addAll(localTopArtistNames.map { it.lowercase() })
             localLibrary.forEach { track -> addAll(HomePersonalization.artistKeysOf(track.artist)) }
             tasteProfile?.artistAffinity?.keys?.let { addAll(it) }
@@ -339,7 +359,7 @@ class FeedRepository @Inject constructor(
         val previousPickIds = previous?.quickPicks.orEmpty().mapTo(mutableSetOf()) { it.videoId }
         fun trackScore(t: YouTubeMusicTrack, index: Int, sourceBoost: Double): Double {
             val keys = ArtistHelper.splitArtists(t.artist).map { it.trim().lowercase() }.ifEmpty { listOf(t.artist.trim().lowercase()) }
-            val aff = keys.maxOfOrNull { maxOf(affinity[it] ?: 0.0, localAffinity[it] ?: 0.0) } ?: 0.0
+            val aff = keys.maxOfOrNull { maxOf(affinity[it] ?: 0.0, localAffinityWithTaste[it] ?: 0.0) } ?: 0.0
             val hasVideo = t.videoId.isNotBlank()
             val hasArt = ArtworkNormalizer.isRealImage(t.artworkUrl)
             val positionDecay = 1.0 / (1.0 + index / 9.0)
@@ -490,7 +510,7 @@ class FeedRepository @Inject constructor(
 
         val knownArtists = buildSet {
             addAll(affinity.keys)
-            addAll(localAffinity.keys)
+            addAll(localAffinityWithTaste.keys)
             addAll((ytLikedSongs + ytRecentSongs).flatMap { ArtistHelper.splitArtists(it.artist) }.map { it.trim().lowercase() })
             addAll(recentTracks.flatMap { ArtistHelper.splitArtists(it.artist.displayName) }.map { it.trim().lowercase() })
         }

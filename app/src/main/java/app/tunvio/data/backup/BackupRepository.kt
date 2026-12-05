@@ -41,20 +41,54 @@ private val LONG_PREFERENCE_NAMES = setOf(
 
 /**
  * Credentials and tokens that must never be written into an exported backup
- * file. Backups are plaintext JSON the user shares/copies around, so a leaked
- * cookie, API secret, session token, or addon URL (which embeds an access
- * token) would be a full account compromise. These keys are excluded from
- * buildBackup(); restoring therefore clears them and the user re-authenticates
+ * file, and must never be imported from one either. Backups are plaintext
+ * JSON the user shares/copies around, so a leaked cookie, API secret,
+ * session token, or addon URL (which embeds an access token) would be a
+ * full account compromise. These keys are excluded from buildBackup();
+ * restoring therefore clears them and the user re-authenticates
  * (the web-auth restore flow preserves the signed-in session separately via
  * AUTH_PREFERENCE_NAMES).
+ *
+ * v1.17.0: the list now covers the Tunvio backend identity keys added in
+ * v1.13.0 (`backend_token`, `backend_account_token`, …) — before this, every
+ * exported backup carried a live, working session token — plus a
+ * name-pattern safety net so the NEXT credential key someone adds is
+ * denied by default instead of leaking by omission. The net's fragments
+ * were checked against every preference key name in the app: they match
+ * only genuine credentials (backend/Spotify tokens, Last.fm key/secret/
+ * session, the legacy YouTube cookie jar).
  */
-private val SENSITIVE_PREFERENCE_NAMES = setOf(
-    "ytm_cookies",
-    "lw_apikey",
-    "lw_apisecret",
-    "lw_sessionkey",
-    "lw_addon_url",
-)
+object BackupSensitiveKeys {
+    /** Exact key names that must never leave or enter via a backup. */
+    val NAMES: Set<String> = setOf(
+        "ytm_cookies",
+        "lw_apikey",
+        "lw_apisecret",
+        "lw_sessionkey",
+        "lw_addon_url",
+        // Tunvio backend identity (BackendPreferences.Keys).
+        "backend_token",
+        "backend_account_token",
+        "backend_account_user_id",
+        "backend_user_id",
+        "backend_share_tokens",
+        // Spotify session tokens (the *_expires companions are useless
+        // without the token, but they belong to the credential pair).
+        "spotify_client_token",
+        "spotify_client_token_expires",
+        "spotify_personal_token",
+        "spotify_personal_token_expires",
+    )
+
+    /** Substrings that mark a key name as credential-bearing. */
+    private val NAME_FRAGMENTS = listOf("token", "password", "secret", "cookie", "session")
+
+    fun isSensitive(name: String): Boolean {
+        if (name in NAMES) return true
+        val lower = name.lowercase()
+        return NAME_FRAGMENTS.any { it in lower }
+    }
+}
 
 
 @Serializable
@@ -163,7 +197,7 @@ class BackupRepository @Inject constructor(
         val stringSets = mutableMapOf<String, Set<String>>()
         for (entry in prefs.asMap()) {
             val key = entry.key.name
-            if (key in SENSITIVE_PREFERENCE_NAMES) continue
+            if (BackupSensitiveKeys.isSensitive(key)) continue
             when (val value = entry.value) {
                 is String -> strings[key] = value
                 is Boolean -> booleans[key] = value
@@ -259,9 +293,16 @@ class BackupRepository @Inject constructor(
         return try {
             dataStore.edit { mutablePrefs ->
                 mutablePrefs.clear()
-                backup.prefs.strings.forEach { (k, v) -> mutablePrefs[stringPreferencesKey(k)] = v }
-                backup.prefs.booleans.forEach { (k, v) -> mutablePrefs[booleanPreferencesKey(k)] = v }
-                backup.prefs.integers.forEach { (k, v) ->
+                // Credential keys are refused on import even when an OLD
+                // backup file (written before the deny-list covered them)
+                // carries them: restoring someone else's backup must
+                // never sign this device in as them (v1.17.0).
+                backup.prefs.strings.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                    .forEach { (k, v) -> mutablePrefs[stringPreferencesKey(k)] = v }
+                backup.prefs.booleans.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                    .forEach { (k, v) -> mutablePrefs[booleanPreferencesKey(k)] = v }
+                backup.prefs.integers.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                    .forEach { (k, v) ->
                     // Repair v7-and-older backups that wrote Long preferences
                     // into the integer bucket.
                     if (k in LONG_PREFERENCE_NAMES) {
@@ -270,8 +311,10 @@ class BackupRepository @Inject constructor(
                         mutablePrefs[intPreferencesKey(k)] = v
                     }
                 }
-                backup.prefs.longs.forEach { (k, v) -> mutablePrefs[longPreferencesKey(k)] = v }
-                backup.prefs.stringSets.forEach { (k, v) -> mutablePrefs[stringSetPreferencesKey(k)] = v }
+                backup.prefs.longs.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                    .forEach { (k, v) -> mutablePrefs[longPreferencesKey(k)] = v }
+                backup.prefs.stringSets.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                    .forEach { (k, v) -> mutablePrefs[stringSetPreferencesKey(k)] = v }
                 if (preserveSignedInSession) {
                     preservedAuthStrings.forEach { (name, value) ->
                         mutablePrefs[stringPreferencesKey(name)] = value
@@ -340,17 +383,22 @@ class BackupRepository @Inject constructor(
         val snapshot = json.decodeFromString<BackupFile>(snapshotJson)
         dataStore.edit { mutablePrefs ->
             mutablePrefs.clear()
-            snapshot.prefs.strings.forEach { (k, v) -> mutablePrefs[stringPreferencesKey(k)] = v }
-            snapshot.prefs.booleans.forEach { (k, v) -> mutablePrefs[booleanPreferencesKey(k)] = v }
-            snapshot.prefs.integers.forEach { (k, v) ->
+            snapshot.prefs.strings.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                .forEach { (k, v) -> mutablePrefs[stringPreferencesKey(k)] = v }
+            snapshot.prefs.booleans.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                .forEach { (k, v) -> mutablePrefs[booleanPreferencesKey(k)] = v }
+            snapshot.prefs.integers.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                .forEach { (k, v) ->
                 if (k in LONG_PREFERENCE_NAMES) {
                     mutablePrefs[longPreferencesKey(k)] = 0L
                 } else {
                     mutablePrefs[intPreferencesKey(k)] = v
                 }
             }
-            snapshot.prefs.longs.forEach { (k, v) -> mutablePrefs[longPreferencesKey(k)] = v }
-            snapshot.prefs.stringSets.forEach { (k, v) -> mutablePrefs[stringSetPreferencesKey(k)] = v }
+            snapshot.prefs.longs.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                .forEach { (k, v) -> mutablePrefs[longPreferencesKey(k)] = v }
+            snapshot.prefs.stringSets.filterKeys { !BackupSensitiveKeys.isSensitive(it) }
+                .forEach { (k, v) -> mutablePrefs[stringSetPreferencesKey(k)] = v }
         }
     }
 
