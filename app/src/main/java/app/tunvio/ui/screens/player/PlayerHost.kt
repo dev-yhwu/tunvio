@@ -975,11 +975,10 @@ fun PlayerHost(
                     onNext = viewModel.player::next,
                     onClose = viewModel.player::stopAndClear,
                     bottomPadding = if (hasBottomNavigation) {
-                        // Dock top sits at inset + 12dp margin + 64dp height
-                        // (= inset + 76dp); park the mini-player 20dp clear
+                        // Dock top sits at inset + 12dp margin + 76dp height
+                        // (= inset + 88dp); park the mini-player 20dp clear
                         // of it so the two never touch or crowd each other.
-                        // (Was 80/84dp: only a 4dp lane above the dock.)
-                        if (LocalMd3NavBar.current) 100.dp else 96.dp
+                        if (LocalMd3NavBar.current) 112.dp else 108.dp
                     } else {
                         14.dp
                     },
@@ -1271,7 +1270,7 @@ private fun MiniPlayer(
     )
     val threshold = with(LocalDensity.current) { 72.dp.toPx() }
     val isTablet = isTabletOrWideScreen()
-    // The host flips bottomPadding between the dock lane (96/100dp on
+    // The host flips bottomPadding between the dock lane (108/112dp on
     // MainShell) and 14dp on pushed screens (Settings, details) the instant
     // the route changes. Applied raw, the bar teleported down on every
     // Settings open and snapped back up on return; animate the value so

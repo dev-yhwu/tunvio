@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -60,8 +61,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PushPin
@@ -90,9 +93,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -371,28 +379,40 @@ fun PlaylistScreen(
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 2.dp),
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        if (likedPlaylist != null) {
-                                            LibraryCollectionTile(
-                                                title = "Liked songs",
-                                                subtitle = "${likedPlaylist.tracks.size} tracks",
-                                                icon = Icons.Filled.Favorite,
-                                                playlist = likedPlaylist,
+                                    if (likedPlaylist != null) {
+                                        // ArchiveTune-style big tiles: one tall
+                                        // Liked Songs card beside stacked
+                                        // Downloads / Local files shortcuts.
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            LikedSongsBigCard(
+                                                count = likedPlaylist.remoteTrackCount ?: likedPlaylist.tracks.size,
                                                 onClick = { onOpenPlaylist(likedPlaylist.id) },
                                                 modifier = Modifier.weight(1f),
                                             )
-                                        }
-                                        if (localSongsPlaylist != null) {
-                                            LibraryCollectionTile(
-                                                title = "Local music",
-                                                subtitle = "${localSongsPlaylist.tracks.size} tracks",
-                                                icon = Icons.Filled.MusicNote,
-                                                playlist = localSongsPlaylist,
-                                                onClick = { onOpenPlaylist(localSongsPlaylist.id) },
+                                            Column(
                                                 modifier = Modifier.weight(1f),
-                                            )
+                                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                LibraryShortcutTile(
+                                                    title = "Downloads",
+                                                    subtitle = "Music saved offline",
+                                                    icon = Icons.Filled.Download,
+                                                    onClick = onOpenDownloads,
+                                                )
+                                                LibraryShortcutTile(
+                                                    title = "Local files",
+                                                    subtitle = if (localSongsPlaylist != null) {
+                                                        "${localSongsPlaylist.tracks.size} tracks on device"
+                                                    } else {
+                                                        "On this device"
+                                                    },
+                                                    icon = Icons.Filled.Folder,
+                                                    onClick = { localSongsPlaylist?.let { onOpenPlaylist(it.id) } },
+                                                )
+                                            }
                                         }
-                                        if (likedPlaylist == null && localSongsPlaylist == null) {
+                                    } else {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                             LibraryCollectionTile(
                                                 title = "Your music",
                                                 subtitle = "Build your collection",
@@ -400,24 +420,25 @@ fun PlaylistScreen(
                                                 onClick = viewModel::openCreateDialog,
                                                 modifier = Modifier.weight(1f),
                                             )
+                                            LibraryCollectionTile(
+                                                title = "Downloads",
+                                                subtitle = "Music saved offline",
+                                                icon = Icons.Filled.Download,
+                                                onClick = onOpenDownloads,
+                                                modifier = Modifier.weight(1f),
+                                            )
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        LibraryCollectionTile(
-                                            title = "Downloads",
-                                            subtitle = "Music saved offline",
-                                            icon = Icons.Filled.Download,
-                                            onClick = onOpenDownloads,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        LibraryCollectionTile(
-                                            title = "Listening stats",
-                                            subtitle = "Your habits and favourites",
-                                            icon = Icons.Filled.BarChart,
-                                            onClick = onOpenStats,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
+                                }
+                            }
+                            val mostPlayedTop = state.mostPlayedTop
+                            if (mostPlayedTop != null) {
+                                item(key = "libraryMostPlayed") {
+                                    MostPlayedCard(
+                                        top = mostPlayedTop,
+                                        trackCount = state.mostPlayedTrackCount,
+                                        onClick = onOpenStats,
+                                    )
                                 }
                             }
                         }
@@ -1111,5 +1132,251 @@ private fun LibraryCollectionTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * Tall Liked Songs hero card in the ArchiveTune library proportions, in
+ * Tunvio's black + dynamic-accent language: a drawn vinyl disc (no heart
+ * graphics), the real liked count set large, label underneath.
+ */
+@Composable
+private fun LikedSongsBigCard(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.height(198.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    ),
+                )
+                .padding(18.dp),
+        ) {
+            VinylDiscVisual(modifier = Modifier.size(64.dp).align(Alignment.TopStart))
+            Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "Liked songs",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** A vinyl record drawn with Canvas: black disc, groove rings, and the
+ *  accent colour as the centre label. */
+@Composable
+private fun VinylDiscVisual(modifier: Modifier = Modifier) {
+    val labelColor = MaterialTheme.colorScheme.primary
+    val grooveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val holeColor = MaterialTheme.colorScheme.background
+    Canvas(modifier = modifier) {
+        val radius = size.minDimension / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        drawCircle(color = Color(0xFF101010), radius = radius, center = center)
+        listOf(0.82f, 0.68f, 0.54f).forEach { fraction ->
+            drawCircle(
+                color = grooveColor,
+                radius = radius * fraction,
+                center = center,
+                style = Stroke(width = 1.5.dp.toPx()),
+            )
+        }
+        drawCircle(color = labelColor, radius = radius * 0.36f, center = center)
+        drawCircle(color = holeColor, radius = radius * 0.09f, center = center)
+    }
+}
+
+/** Half-width shortcut tile matching the big card's height rhythm
+ *  (two stacked tiles + the gap equal the tall card). */
+@Composable
+private fun LibraryShortcutTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth().height(93.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Column {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Full-width Most Played card fed by the top SongPlayStats row: its real
+ * artwork, title and artist, plus how much of it the user actually
+ * listened to. Tapping opens the listening-stats tab.
+ */
+@Composable
+private fun MostPlayedCard(
+    top: app.tunvio.data.local.db.SongPlayStatsEntity,
+    trackCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!top.artworkUrl.isNullOrBlank()) {
+                coil.compose.AsyncImage(
+                    model = top.artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(18.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(104.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.TrendingUp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "MOST PLAYED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+                Text(
+                    text = top.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = top.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val metaParts = buildList {
+                    if (top.playCount > 0) add("${top.playCount} plays")
+                    add(formatListenedTime(top.totalPlayTimeMs))
+                    if (trackCount > 1) add("$trackCount songs tracked")
+                }
+                Text(
+                    text = metaParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun formatListenedTime(totalPlayTimeMs: Long): String {
+    val totalMinutes = totalPlayTimeMs / 60_000L
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return when {
+        hours > 0 -> "${hours}h ${minutes}m listened"
+        minutes > 0 -> "${minutes}m listened"
+        else -> "under a minute listened"
     }
 }

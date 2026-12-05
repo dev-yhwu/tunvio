@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Mic
@@ -444,6 +445,23 @@ object SettingsSearchIndex {
             // ==========================================
             // TAB: APPEARANCE & VISUALS
             // ==========================================
+            add(
+                SettingsEntry(
+                    id = "appearance.home_background",
+                    title = "Homepage Background",
+                    subtitle = "Use your own photo as the Home background, or keep the default black",
+                    keywords = listOf(
+                        "home background", "homepage background", "wallpaper", "photo background",
+                        "custom background", "picture", "image", "backdrop", "home screen"
+                    ),
+                    icon = Icons.Filled.Image,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.APPEARANCE,
+                    section = "Appearance",
+                    type = EntryType.ACTION,
+                )
+            )
             add(
                 SettingsEntry(
                     id = "appearance.theme_mode",

@@ -194,7 +194,7 @@ private enum class MainTab(val labelRes: Int) {
  *  overlays content (it's not a Scaffold bottomBar reserving space), so
  *  each screen leaves this much room for its last item to clear it. */
 object FloatingNavDefaults {
-    val ContentBottomPadding = 112.dp
+    val ContentBottomPadding = 124.dp
 
     /**
      * Full bottom clearance for edge-to-edge scrolling content: the floating
@@ -484,30 +484,15 @@ private fun FloatingNavBar(
     modifier: Modifier = Modifier,
 ) {
     val liquidGlass = LocalLiquidGlass.current
-    val searchIndex = tabs.indexOf(MainTab.SEARCH)
-    val isSearchSelected = selectedIndex == searchIndex
-    val capsuleTabs = remember(tabs) { tabs.filterNot { it == MainTab.SEARCH } }
-    val selectedTab = tabs.getOrNull(selectedIndex) ?: MainTab.FEED
-    val selectedCapsuleIndex = capsuleTabs.indexOf(selectedTab)
     val dockInteraction = remember { MutableInteractionSource() }
-    val searchInteraction = remember { MutableInteractionSource() }
     val collapsedState = LocalBottomNavCollapsed.current
 
-    // Search remains a separate glass FAB; the three primary destinations
-    // live in the capsule, which folds as the active list scrolls.
-    var isExpanded by rememberSaveable { mutableStateOf(true) }
-    LaunchedEffect(isSearchSelected, isScrolledToTop) {
-        isExpanded = !isSearchSelected && isScrolledToTop
-    }
+    // The ArchiveTune-style bar never folds: every destination stays
+    // visible at full size, so the mini-player never drops into the
+    // compact same-row mode that keyed off the old capsule folding.
     SideEffect {
-        collapsedState.value = !isExpanded
+        collapsedState.value = false
     }
-
-    val expansion by animateFloatAsState(
-        targetValue = if (isExpanded) 1f else 0f,
-        animationSpec = tween(durationMillis = 300),
-        label = "navigationMorph",
-    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -516,22 +501,17 @@ private fun FloatingNavBar(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
-        // Same height as the expanded capsule (64dp): the search circle
-        // and the tab pill read as one dock row of equal-height pieces
-        // instead of a big pill trailed by a smaller loose circle.
-        val searchSize = 64.dp
-        val searchGap = 12.dp
-        val capsuleBudget = (maxWidth - searchSize - searchGap).coerceAtLeast(48.dp)
-        val tabWidth = (((capsuleBudget - 12.dp) / capsuleTabs.size).coerceAtMost(96.dp)).coerceAtLeast(48.dp)
-        val expandedCapsuleWidth = tabWidth * capsuleTabs.size + 12.dp
-        val capsuleWidth = androidx.compose.ui.unit.lerp(48.dp, expandedCapsuleWidth, expansion)
-        val capsuleHeight = androidx.compose.ui.unit.lerp(48.dp, 64.dp, expansion)
-        val searchVisibility = ((expansion - 0.5f) / 0.5f).coerceIn(0f, 1f)
-        val foldedIconAlpha = (1f - expansion * 2.8f).coerceIn(0f, 1f)
+        // ArchiveTune proportions: a tall floating pill (76dp here; theirs
+        // is 78dp) with big icons over always-visible labels, one pill for
+        // all four destinations instead of a capsule plus a loose search
+        // circle.
+        val barHeight = 76.dp
+        val innerPadding = 6.dp
+        val tabWidth = ((maxWidth - innerPadding * 2) / tabs.size).coerceAtLeast(48.dp)
 
-        val targetIndicatorIndex = selectedCapsuleIndex.coerceAtLeast(0)
+        val targetIndicatorIndex = selectedIndex.coerceIn(0, tabs.lastIndex)
         val indicatorPosition by animateFloatAsState(
             targetValue = targetIndicatorIndex.toFloat(),
             animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
@@ -539,162 +519,80 @@ private fun FloatingNavBar(
         )
         var dragPosition by remember { mutableStateOf<Float?>(null) }
         val indicatorProgress = dragPosition ?: indicatorPosition
-        val indicatorOffset = 6.dp + (tabWidth * indicatorProgress)
+        val indicatorOffset = innerPadding + (tabWidth * indicatorProgress)
         val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
 
-        val clusterWidth = capsuleWidth + searchGap * searchVisibility + searchSize * searchVisibility
-        // Keep the expanded capsule + separate Search action centered as a
-        // single cluster. The compact collapsed dock stays left anchored so
-        // it never drifts beneath the mini-player.
-        val clusterOffset = if (isExpanded) {
-            (maxWidth - clusterWidth).coerceAtLeast(0.dp) / 2
-        } else {
-            0.dp
-        }
-        Row(
-            modifier = Modifier.offset(x = clusterOffset),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Surface(
-                shape = DockShape,
-                color = liquidGlassContainerColor(
-                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                    enabled = liquidGlass,
-                    backdrop = backdrop,
+        Surface(
+            shape = DockShape,
+            color = liquidGlassContainerColor(
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                enabled = liquidGlass,
+                backdrop = backdrop,
+            ),
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .clip(DockShape)
+                .liquidGlassChrome(
+                    DockShape,
+                    liquidGlass,
+                    LiquidGlassPreset.BottomNavigation,
+                    backdrop,
+                    interactionSource = dockInteraction,
                 ),
-                tonalElevation = 0.dp,
-                shadowElevation = 0.dp,
-                modifier = Modifier
-                    .width(capsuleWidth)
-                    .height(capsuleHeight)
-                    .clip(DockShape)
-                    .liquidGlassChrome(
-                        DockShape,
-                        liquidGlass,
-                        LiquidGlassPreset.BottomNavigation,
-                        backdrop,
-                        interactionSource = dockInteraction,
-                    ),
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                    if (selectedCapsuleIndex >= 0) {
-                        Box(
-                            modifier = Modifier
-                                .offset(x = indicatorOffset)
-                                .width(tabWidth)
-                                .height(56.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f))
-                                .liquidGlassChrome(
-                                    CircleShape,
-                                    liquidGlass,
-                                    LiquidGlassPreset.BottomNavigation,
-                                    backdrop,
-                                    interactionSource = dockInteraction,
-                                ),
-                        )
-                    }
-
-                    if (isExpanded) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(capsuleTabs, tabWidthPx, selectedIndex) {
-                                    detectHorizontalDragGestures(
-                                        onDragStart = { dragPosition = indicatorPosition },
-                                        onHorizontalDrag = { change, amount ->
-                                            change.consume()
-                                            val next = ((dragPosition ?: indicatorPosition) + amount / tabWidthPx)
-                                                .coerceIn(0f, capsuleTabs.lastIndex.toFloat())
-                                            dragPosition = next
-                                        },
-                                        onDragEnd = {
-                                            val target = (dragPosition ?: indicatorPosition)
-                                                .roundToInt()
-                                                .coerceIn(0, capsuleTabs.lastIndex)
-                                            onSelect(tabs.indexOf(capsuleTabs[target]))
-                                            dragPosition = null
-                                        },
-                                        onDragCancel = { dragPosition = null },
-                                    )
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            capsuleTabs.forEach { tab ->
-                                val index = tabs.indexOf(tab)
-                                FloatingNavItem(
-                                    label = androidx.compose.ui.res.stringResource(tab.labelRes),
-                                    icon = tab.icon(),
-                                    selected = selectedIndex == index,
-                                    width = tabWidth,
-                                    onClick = { onSelect(index) },
-                                )
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .clickable { isExpanded = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = selectedTab.icon(),
-                                contentDescription = androidx.compose.ui.res.stringResource(selectedTab.labelRes),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.width(searchGap * searchVisibility))
-            Box(
-                modifier = Modifier
-                    .width(searchSize * searchVisibility)
-                    // Track the capsule's own height morph (64 expanded /
-                    // 48 folded) so the invisible-when-folded search slot
-                    // never holds the dock row taller than the capsule.
-                    .height(capsuleHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    onClick = { if (isExpanded) onSelect(searchIndex) },
-                    enabled = isExpanded,
-                    shape = CircleShape,
-                    color = liquidGlassContainerColor(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        enabled = liquidGlass,
-                        backdrop = backdrop,
-                    ),
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                Box(
                     modifier = Modifier
-                        .size(searchSize)
-                        .graphicsLayer {
-                            alpha = searchVisibility
-                            scaleX = lerp(0.82f, 1f, searchVisibility)
-                            scaleY = scaleX
-                        }
+                        .offset(x = indicatorOffset)
+                        .width(tabWidth)
+                        .height(64.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.20f))
                         .liquidGlassChrome(
                             CircleShape,
                             liquidGlass,
                             LiquidGlassPreset.BottomNavigation,
                             backdrop,
-                            interactionSource = searchInteraction,
+                            interactionSource = dockInteraction,
                         ),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(tabs, tabWidthPx, selectedIndex) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { dragPosition = indicatorPosition },
+                                onHorizontalDrag = { change, amount ->
+                                    change.consume()
+                                    val next = ((dragPosition ?: indicatorPosition) + amount / tabWidthPx)
+                                        .coerceIn(0f, tabs.lastIndex.toFloat())
+                                    dragPosition = next
+                                },
+                                onDragEnd = {
+                                    val target = (dragPosition ?: indicatorPosition)
+                                        .roundToInt()
+                                        .coerceIn(0, tabs.lastIndex)
+                                    onSelect(target)
+                                    dragPosition = null
+                                },
+                                onDragCancel = { dragPosition = null },
+                            )
+                        }
+                        .padding(horizontal = innerPadding, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = androidx.compose.ui.res.stringResource(app.tunvio.R.string.nav_search),
-                            modifier = Modifier.size(24.dp),
+                    tabs.forEachIndexed { index, tab ->
+                        FloatingNavItem(
+                            label = androidx.compose.ui.res.stringResource(tab.labelRes),
+                            icon = tab.icon(),
+                            selected = selectedIndex == index,
+                            width = tabWidth,
+                            onClick = { onSelect(index) },
                         )
                     }
                 }
@@ -726,18 +624,18 @@ private fun FloatingNavItem(
                 indication = null,
                 onClick = onClick,
             ),
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(26.dp),
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = contentColor,
             maxLines = 1,

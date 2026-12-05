@@ -74,6 +74,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -214,6 +216,8 @@ fun FeedScreen(
     val pinnedHomeSections by viewModel.pinnedHomeSections.collectAsStateWithLifecycle()
     var sectionMenuTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val podcastsEnabled by viewModel.podcastsEnabled.collectAsStateWithLifecycle()
+    val homeBackgroundUri by viewModel.homeBackgroundUri.collectAsStateWithLifecycle()
+    var headerMenuExpanded by remember { mutableStateOf(false) }
     val topGenres by viewModel.topGenres.collectAsStateWithLifecycle()
     fun isSectionVisible(section: HomeSection) = section.id !in hiddenSections
     val snackbarHostState = remember { SnackbarHostState() }
@@ -332,6 +336,23 @@ fun FeedScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
+        if (homeBackgroundUri.isNotBlank()) {
+            // User-picked Home background (Settings → Appearance): the photo
+            // sits behind everything on Home under a dark dim so feed text
+            // and cards stay readable over any image.
+            AsyncImage(
+                model = homeBackgroundUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.58f)),
+            )
+        }
+
         if (isPodcastsActive) {
             app.tunvio.ui.screens.feed.cards.PodcastHeroBackground(
                 backgroundUrl = state.chipBackgroundUrl,
@@ -355,11 +376,58 @@ fun FeedScreen(
                     // 38dp next to the 48dp disc, which is what made the
                     // pair read as two unrelated blobs.
                     HeaderActionIcon(Icons.Filled.Group, "Listen Together", onOpenListenTogether)
-                    IconButton(onClick = onOpenSettings) {
-                        app.tunvio.ui.screens.home.ProfileAvatar(
-                            avatarUrl = state.avatarUrl,
-                            modifier = Modifier.size(48.dp),
-                        )
+                    Box {
+                        IconButton(onClick = { headerMenuExpanded = true }) {
+                            app.tunvio.ui.screens.home.ProfileAvatar(
+                                avatarUrl = state.avatarUrl,
+                                modifier = Modifier.size(48.dp),
+                            )
+                        }
+                        // ArchiveTune-style header popup: one big card of
+                        // real destinations, opened from the avatar.
+                        DropdownMenu(
+                            expanded = headerMenuExpanded,
+                            onDismissRequest = { headerMenuExpanded = false },
+                            shape = RoundedCornerShape(24.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = 4.dp,
+                            shadowElevation = 10.dp,
+                            modifier = Modifier.width(272.dp),
+                        ) {
+                            val itemPadding = PaddingValues(horizontal = 18.dp, vertical = 13.dp)
+                            DropdownMenuItem(
+                                text = { Text("New releases", style = MaterialTheme.typography.titleMedium) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.NewReleases, contentDescription = null, modifier = Modifier.size(24.dp))
+                                },
+                                onClick = { headerMenuExpanded = false; onOpenNewReleases() },
+                                contentPadding = itemPadding,
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Downloads", style = MaterialTheme.typography.titleMedium) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(24.dp))
+                                },
+                                onClick = { headerMenuExpanded = false; onOpenDownloads() },
+                                contentPadding = itemPadding,
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Friends", style = MaterialTheme.typography.titleMedium) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Group, contentDescription = null, modifier = Modifier.size(24.dp))
+                                },
+                                onClick = { headerMenuExpanded = false; onOpenFriends() },
+                                contentPadding = itemPadding,
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Settings", style = MaterialTheme.typography.titleMedium) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(24.dp))
+                                },
+                                onClick = { headerMenuExpanded = false; onOpenSettings() },
+                                contentPadding = itemPadding,
+                            )
+                        }
                     }
                 },
             )

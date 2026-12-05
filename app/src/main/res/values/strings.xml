@@ -23,6 +23,17 @@
 
     <!-- Settings -->
     <string name="settings">Settings</string>
+    <string name="settings_key_section">Key settings</string>
+    <string name="settings_key_interface_style">Interface style</string>
+    <string name="settings_key_interface_sub_glass">Liquid Glass is on</string>
+    <string name="settings_key_interface_sub_md3">Material 3 bar is on</string>
+    <string name="settings_key_interface_sub_classic">Classic style</string>
+    <string name="settings_home_background">Homepage background</string>
+    <string name="settings_home_background_sub_default">Default black background</string>
+    <string name="settings_home_background_sub_custom">Custom photo — tap to change</string>
+    <string name="settings_home_background_remove">Remove</string>
+    <string name="settings_key_data_cache">Data &amp; cache</string>
+    <string name="settings_key_data_cache_sub">Backup, restore and clear app data</string>
     <string name="settings_section_language">Language</string>
     <string name="settings_language_title">App Language</string>
     <string name="settings_language_subtitle">%1$s</string>

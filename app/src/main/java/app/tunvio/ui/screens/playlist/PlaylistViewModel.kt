@@ -51,6 +51,11 @@ data class PlaylistUiState(
     val renamePlaylistId: Long? = null,
     val detailPlaylist: SavedPlaylist? = null,
     val isDetailLoading: Boolean = false,
+    /** Most-played summary for the Library header card, from the real
+     *  on-device SongPlayStatsRepository rows (same ordering the smart
+     *  "Most Played" playlist uses: total listened time, then plays). */
+    val mostPlayedTop: app.tunvio.data.local.db.SongPlayStatsEntity? = null,
+    val mostPlayedTrackCount: Int = 0,
 )
 
 /**
@@ -163,6 +168,19 @@ class PlaylistViewModel @Inject constructor(
                         android.util.Log.e("PlaylistViewModel", "Error pre-warming artwork", e)
                     }
                 }
+            }
+            val playedStats = runCatching { songPlayStatsRepository.allStats() }
+                .getOrDefault(emptyList())
+                .filter { it.title.isNotBlank() && it.artist.isNotBlank() && it.totalPlayTimeMs > 0L }
+                .sortedWith(
+                    compareByDescending<app.tunvio.data.local.db.SongPlayStatsEntity> { it.totalPlayTimeMs }
+                        .thenByDescending { it.playCount },
+                )
+            _uiState.update {
+                it.copy(
+                    mostPlayedTop = playedStats.firstOrNull(),
+                    mostPlayedTrackCount = playedStats.size,
+                )
             }
         }
     }

@@ -168,6 +168,10 @@ data class MiscSettings(
     val downloadAlbumSort: String = "title_az",
     /** In-app language override tag: "system" (default), "en", "tr", "zh-Hans". */
     val appLanguageTag: String = AppLanguage.SYSTEM.tag,
+    /** User-picked Home background image (persisted content:// Uri string
+     *  from the system photo/file picker, grant kept via
+     *  takePersistableUriPermission). Blank = the default black Home. */
+    val homeBackgroundUri: String = "",
     /** Subfolder name under public Music/ where downloads are saved.
      *  Default "KatMusic" -> Music/KatMusic. Scoped storage (API 29+)
      *  forbids arbitrary paths, so only the leaf folder name is configurable. */
@@ -323,6 +327,7 @@ class SettingsPreferences @Inject constructor(
         val DOWNLOAD_ARTIST_SORT = stringPreferencesKey("lw_download_artist_sort")
         val DOWNLOAD_ALBUM_SORT = stringPreferencesKey("lw_download_album_sort")
         val APP_LANGUAGE = stringPreferencesKey("lw_app_language")
+        val HOME_BACKGROUND_URI = stringPreferencesKey("lw_home_background_uri")
         val DOWNLOAD_FOLDER = stringPreferencesKey("lw_download_folder")
         val DOWNLOAD_TREE_URI = stringPreferencesKey("lw_download_tree_uri")
         val DOWNLOAD_STRUCTURE = stringPreferencesKey("lw_download_structure")
@@ -418,6 +423,7 @@ class SettingsPreferences @Inject constructor(
                 downloadArtistSort = p.readSafely(Keys.DOWNLOAD_ARTIST_SORT) ?: "name_az",
                 downloadAlbumSort = p.readSafely(Keys.DOWNLOAD_ALBUM_SORT) ?: "title_az",
                 appLanguageTag = AppLanguage.fromTag(p.readSafely(Keys.APP_LANGUAGE)).tag,
+                homeBackgroundUri = p.readSafely(Keys.HOME_BACKGROUND_URI)?.trim().orEmpty(),
                 downloadFolder = sanitizeDownloadFolderName(p.readSafely(Keys.DOWNLOAD_FOLDER)),
                 downloadTreeUri = p.readSafely(Keys.DOWNLOAD_TREE_URI)?.takeIf { it.isNotBlank() }.orEmpty(),
                 downloadStructure = DownloadFolderStructure.fromId(p.readSafely(Keys.DOWNLOAD_STRUCTURE)),
@@ -591,6 +597,15 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setDynamicNowPlaying(enabled: Boolean) {
         dataStore.edit { it[Keys.DYNAMIC_NOW_PLAYING] = enabled }
+    }
+
+    /** Stores (or clears, on null/blank) the Home background image Uri. */
+    suspend fun setHomeBackgroundUri(uri: String?) {
+        dataStore.edit { prefs ->
+            val trimmed = uri?.trim().orEmpty()
+            if (trimmed.isBlank()) prefs.remove(Keys.HOME_BACKGROUND_URI)
+            else prefs[Keys.HOME_BACKGROUND_URI] = trimmed
+        }
     }
 
     suspend fun setUseCustomFont(enabled: Boolean) {

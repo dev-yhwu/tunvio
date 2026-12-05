@@ -129,6 +129,8 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.SpeakerPhone
@@ -556,6 +558,18 @@ fun SettingsScreen(
         }
     }
 
+    // Homepage background picker: same OpenDocument + persistable-grant
+    // pattern as the playlist cover picker, so the chosen photo stays
+    // readable across reboots.
+    val homeBackgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            viewModel.setHomeBackgroundUri(uri.toString())
+        }
+    }
+
     var showYouTubeImportSheet by remember { mutableStateOf(false) }
 
     // Lets the user pick exactly where the backup file is saved (SAF), so
@@ -706,6 +720,93 @@ fun SettingsScreen(
             ) {
                 when (tab) {
                     null -> {
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionLabel(stringResource(R.string.settings_key_section))
+                                val streamingQualityLabel = when (misc.losslessQuality) {
+                                    28 -> "Dolby Atmos"
+                                    27 -> "Max · 24-bit / 192 kHz"
+                                    7 -> "Hi-Res · 24-bit / 96 kHz"
+                                    6 -> "CD Lossless · 16-bit / 44.1 kHz"
+                                    5 -> "Standard · 320 kbps"
+                                    4 -> "Data Saver · 96 kbps"
+                                    -1 -> "YouTube Music"
+                                    else -> "Max · 24-bit / 192 kHz"
+                                }
+                                val downloadQualityLabel = when (misc.downloadQuality) {
+                                    28 -> "Dolby Atmos"
+                                    27 -> "Hi-Res · 24-bit / 192 kHz FLAC"
+                                    7 -> "Hi-Res · 24-bit / 96 kHz FLAC"
+                                    6 -> "CD Lossless · 16-bit / 44.1 kHz FLAC"
+                                    5 -> "Standard · 320 kbps"
+                                    4 -> "Data Saver · 96 kbps"
+                                    -1 -> "YouTube Music"
+                                    else -> "Hi-Res · 24-bit / 192 kHz FLAC"
+                                }
+                                KeySettingCard(
+                                    icon = Icons.Filled.Palette,
+                                    iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    title = stringResource(R.string.settings_key_interface_style),
+                                    subtitle = when {
+                                        theme?.liquidGlass ?: true -> stringResource(R.string.settings_key_interface_sub_glass)
+                                        theme?.md3NavBar ?: false -> stringResource(R.string.settings_key_interface_sub_md3)
+                                        else -> stringResource(R.string.settings_key_interface_sub_classic)
+                                    },
+                                    onClick = { activeTab = SettingsTab.APPEARANCE },
+                                )
+                                KeySettingCard(
+                                    icon = Icons.Filled.Image,
+                                    iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    title = stringResource(R.string.settings_home_background),
+                                    subtitle = if (misc.homeBackgroundUri.isBlank()) {
+                                        stringResource(R.string.settings_home_background_sub_default)
+                                    } else {
+                                        stringResource(R.string.settings_home_background_sub_custom)
+                                    },
+                                    onClick = {
+                                        runCatching { homeBackgroundPicker.launch(arrayOf("image/*")) }
+                                            .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                    },
+                                    actionLabel = if (misc.homeBackgroundUri.isNotBlank()) {
+                                        stringResource(R.string.settings_home_background_remove)
+                                    } else {
+                                        null
+                                    },
+                                    onAction = if (misc.homeBackgroundUri.isNotBlank()) {
+                                        { viewModel.setHomeBackgroundUri(null) }
+                                    } else {
+                                        null
+                                    },
+                                )
+                                KeySettingCard(
+                                    icon = Icons.Filled.HighQuality,
+                                    iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    title = stringResource(R.string.settings_streaming_quality),
+                                    subtitle = streamingQualityLabel,
+                                    onClick = { showQualityDialog = true },
+                                )
+                                KeySettingCard(
+                                    icon = Icons.Filled.CloudDownload,
+                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    title = stringResource(R.string.settings_download_quality),
+                                    subtitle = downloadQualityLabel,
+                                    onClick = { showDownloadQualityDialog = true },
+                                )
+                                KeySettingCard(
+                                    icon = Icons.Filled.Storage,
+                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    title = stringResource(R.string.settings_key_data_cache),
+                                    subtitle = stringResource(R.string.settings_key_data_cache_sub),
+                                    onClick = { activeTab = SettingsTab.DATA_BACKUP },
+                                )
+                            }
+                        }
 
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1321,7 +1422,7 @@ fun SettingsScreen(
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_appearance))
-                    SettingsGroup(rowCount = 10) { index, position ->
+                    SettingsGroup(rowCount = 11) { index, position ->
                         when (index) {
                             0 -> ThemeModeSelectorCard(
                                 currentThemeMode = theme?.themeMode ?: ThemeMode.SYSTEM,
@@ -1434,6 +1535,16 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setUseBoldFont,
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.bold_font"),
+                            )
+                            10 -> HomeBackgroundRow(
+                                currentUri = misc.homeBackgroundUri,
+                                onPick = {
+                                    runCatching { homeBackgroundPicker.launch(arrayOf("image/*")) }
+                                        .onFailure { viewModel.showToast(context.getString(R.string.toast_no_picker)) }
+                                },
+                                onRemove = { viewModel.setHomeBackgroundUri(null) },
+                                position = position,
+                                isHighlighted = (highlightedSettingId == "appearance.home_background"),
                             )
                         }
                     }
@@ -3507,6 +3618,173 @@ private fun SettingsActionCard(
                 contentDescription = null,
                 tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * Oversized settings row for the "Key settings" group at the top of the
+ * Settings home: a 54dp icon disc, titleLarge type and generous padding,
+ * so the handful of settings people actually reach for are impossible
+ * to miss. [actionLabel]/[onAction] optionally swap the chevron for a
+ * destructive text action (the homepage background's Remove).
+ */
+@Composable
+private fun KeySettingCard(
+    icon: ImageVector,
+    iconContainer: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = iconContainer,
+                modifier = Modifier.size(54.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(27.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction) {
+                    Text(actionLabel, color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Appearance-group row for the homepage background: tap to pick a photo
+ * from the device; when one is set, a Remove action restores the default
+ * black Home.
+ */
+@Composable
+private fun HomeBackgroundRow(
+    currentUri: String,
+    onPick: () -> Unit,
+    onRemove: () -> Unit,
+    position: GroupPosition = GroupPosition.SINGLE,
+    isHighlighted: Boolean = false,
+) {
+    val shape = groupShape(position)
+    Card(
+        onClick = onPick,
+        shape = shape,
+        colors = CardDefaults.cardColors(
+            containerColor = if (isHighlighted) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingHighlightGlow(isHighlighted = isHighlighted, shape = shape),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_home_background),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (currentUri.isBlank()) {
+                        stringResource(R.string.settings_home_background_sub_default)
+                    } else {
+                        stringResource(R.string.settings_home_background_sub_custom)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            if (currentUri.isNotBlank()) {
+                TextButton(onClick = onRemove) {
+                    Text(
+                        stringResource(R.string.settings_home_background_remove),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

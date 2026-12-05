@@ -112,6 +112,13 @@ class FeedViewModel @Inject constructor(
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    /** User-picked Home background image Uri (Settings → Appearance).
+     *  Blank = the default black Home background. */
+    val homeBackgroundUri: StateFlow<String> = settingsPreferences.settings
+        .map { it.homeBackgroundUri }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
     fun togglePinHomeSection(sectionKey: String) {
         viewModelScope.launch {
             settingsPreferences.togglePinHomeSection(sectionKey)
