@@ -95,6 +95,7 @@ class AppRouteNavBridge @Inject constructor(val routeNavigator: AppRouteNavigato
 class LaunchGateViewModel @Inject constructor(
     authRepository: app.tunvio.data.repository.AuthRepository,
     sessionPreferences: app.tunvio.data.local.SessionPreferences,
+    backendPreferences: app.tunvio.data.backend.BackendPreferences,
 ) : ViewModel() {
     sealed interface GateTarget {
         data object Loading : GateTarget
@@ -107,7 +108,8 @@ class LaunchGateViewModel @Inject constructor(
             authRepository.authState,
             sessionPreferences.session,
             sessionPreferences.guestMode,
-        ) { authState, session, guestMode ->
+            backendPreferences.account,
+        ) { authState, session, guestMode, backendAccount ->
             // Wait for DataStore to load before deciding; otherwise every
             // cold start would flash Login.
             if (!session.isLoaded) {
@@ -117,6 +119,11 @@ class LaunchGateViewModel @Inject constructor(
             } else if (authState is AuthState.SignedIn) {
                 GateTarget.MainShell
             } else if (guestMode) {
+                GateTarget.MainShell
+            } else if (backendAccount.isAccountSignedIn) {
+                // A held Tunvio account session counts as onboarded, so
+                // signing in (or an install that already signed in)
+                // skips Login exactly like guest mode does.
                 GateTarget.MainShell
             } else {
                 GateTarget.Login
@@ -271,7 +278,68 @@ fun KatMusicNavHost(
                 onOpenDownloads = {
                     navController.navigate(Screen.Downloads.route)
                 },
+                onOpenSignIn = {
+                    navController.navigate(Screen.SignIn.route)
+                },
+                onOpenSignUp = {
+                    navController.navigate(Screen.SignUp.route)
+                },
             )
+        }
+
+        // Tunvio's own accounts. Success simply pops back: from Login
+        // the LaunchGate (which counts a held account session as
+        // onboarded) moves on to MainShell by itself; from Settings it
+        // lands back on the account row, now showing the username.
+        composable(Screen.SignIn.route) {
+            val signInAuthViewModel: AuthViewModel = hiltViewModel()
+            BackAwareScreen(onBack = { navController.popBackStack() }) {
+                app.tunvio.ui.screens.auth.SignInScreen(
+                    onBack = { navController.popBackStack() },
+                    onSignedIn = { navController.popBackStack() },
+                    onOpenSignUp = {
+                        navController.navigate(Screen.SignUp.route) { launchSingleTop = true }
+                    },
+                    onOpenForgot = {
+                        navController.navigate(Screen.ForgotPassword.route) { launchSingleTop = true }
+                    },
+                    onContinueAsGuest = {
+                        signInAuthViewModel.continueAsGuest()
+                        navController.popBackStack()
+                    },
+                )
+            }
+        }
+
+        composable(Screen.SignUp.route) {
+            val signUpAuthViewModel: AuthViewModel = hiltViewModel()
+            BackAwareScreen(onBack = { navController.popBackStack() }) {
+                app.tunvio.ui.screens.auth.SignUpScreen(
+                    onBack = { navController.popBackStack() },
+                    onSignedUp = { navController.popBackStack() },
+                    onOpenSignIn = {
+                        navController.navigate(Screen.SignIn.route) { launchSingleTop = true }
+                    },
+                    onContinueAsGuest = {
+                        signUpAuthViewModel.continueAsGuest()
+                        navController.popBackStack()
+                    },
+                )
+            }
+        }
+
+        composable(Screen.ForgotPassword.route) {
+            val forgotAuthViewModel: AuthViewModel = hiltViewModel()
+            BackAwareScreen(onBack = { navController.popBackStack() }) {
+                app.tunvio.ui.screens.auth.ForgotPasswordScreen(
+                    onBack = { navController.popBackStack() },
+                    onFinished = { navController.popBackStack() },
+                    onContinueAsGuest = {
+                        forgotAuthViewModel.continueAsGuest()
+                        navController.popBackStack()
+                    },
+                )
+            }
         }
 
         // Post-login container: Material3 bottom nav with Home/Generate/
@@ -363,8 +431,19 @@ fun KatMusicNavHost(
         // Settings is a pushed destination on the root NavController.
         // It must be registered here before MainShell's Settings action can navigate to it.
         composable(Screen.Settings.route) {
+            val settingsAccountViewModel: app.tunvio.ui.screens.auth.AccountViewModel = hiltViewModel()
+            val settingsBackendAccount by settingsAccountViewModel.account.collectAsStateWithLifecycle()
             BackAwareScreen(onBack = { navController.popBackStack() }) {
                 SettingsScreen(
+                    accountUsername = if (settingsBackendAccount.isAccountSignedIn) {
+                        settingsBackendAccount.accountUsername
+                    } else {
+                        null
+                    },
+                    onOpenAccount = {
+                        navController.navigate(Screen.SignIn.route) { launchSingleTop = true }
+                    },
+                    onSignOutAccount = settingsAccountViewModel::signOut,
                     onBack = { navController.popBackStack() },
                     onLoggedOut = {
                         navController.navigate(Screen.Login.route) {

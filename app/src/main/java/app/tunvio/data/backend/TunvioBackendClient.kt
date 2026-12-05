@@ -30,6 +30,34 @@ object BackendPayloads {
     fun guestJson(name: String): String =
         JSONObject().put("name", name).toString()
 
+    /** POST /api/auth/signup body. Values go in exactly as typed; the
+     *  backend normalises (trim/lowercase) and validates. */
+    fun signUpJson(username: String, email: String, password: String): String =
+        JSONObject()
+            .put("username", username)
+            .put("email", email)
+            .put("password", password)
+            .toString()
+
+    /** POST /api/auth/login body. */
+    fun signInJson(username: String, password: String): String =
+        JSONObject()
+            .put("username", username)
+            .put("password", password)
+            .toString()
+
+    /** POST /api/auth/forgot body. */
+    fun forgotJson(email: String): String =
+        JSONObject().put("email", email).toString()
+
+    /** POST /api/auth/reset body. */
+    fun resetJson(email: String, code: String, newPassword: String): String =
+        JSONObject()
+            .put("email", email)
+            .put("code", code)
+            .put("newPassword", newPassword)
+            .toString()
+
     /**
      * POST /api/events body. [durationSec] is omitted when the track's
      * length is unknown — the backend stores null for it then. This is
@@ -173,8 +201,8 @@ class TunvioBackendClient @Inject constructor(
      */
     suspend fun reportEvent(type: String, trackTitle: String, artist: String, durationSec: Int?) {
         if (!ensureRegistered()) return
-        val token = preferences.current().token ?: return
-        postJson(
+        val token = preferences.current().effectiveToken ?: return
+        postAuthed(
             path = "/api/events",
             body = BackendPayloads.eventJson(type, trackTitle, artist, durationSec),
             token = token,
@@ -184,8 +212,8 @@ class TunvioBackendClient @Inject constructor(
     /** One liveness ping for this app session. Fire-and-forget, never throws. */
     suspend fun heartbeat() {
         if (!ensureRegistered()) return
-        val token = preferences.current().token ?: return
-        postJson(path = "/api/heartbeat", body = "{}", token = token)
+        val token = preferences.current().effectiveToken ?: return
+        postAuthed(path = "/api/heartbeat", body = "{}", token = token)
     }
 
     /**
@@ -196,8 +224,8 @@ class TunvioBackendClient @Inject constructor(
      */
     suspend fun syncLikes(likes: List<BackendPayloads.SyncTrack>): Boolean {
         if (!ensureRegistered()) return false
-        val token = preferences.current().token ?: return false
-        return postJson(
+        val token = preferences.current().effectiveToken ?: return false
+        return postAuthed(
             path = "/api/sync/likes",
             body = BackendPayloads.likesJson(likes),
             token = token,
@@ -212,19 +240,113 @@ class TunvioBackendClient @Inject constructor(
      */
     suspend fun syncPlaylists(playlists: List<BackendPayloads.SyncPlaylist>): JSONObject? {
         if (!ensureRegistered()) return null
-        val token = preferences.current().token ?: return null
-        return postJson(
+        val token = preferences.current().effectiveToken ?: return null
+        return postAuthed(
             path = "/api/sync/playlists",
             body = BackendPayloads.playlistsJson(playlists),
             token = token,
         )
     }
 
+    // ------------------------------------------------------------------
+    // Tunvio accounts (/api/auth/*). Unlike everything above these are
+    // NOT fire-and-forget: the account screens need the real outcome.
+    // They still never throw — every failure is an [AccountCallResult].
+    // Until the backend deploy + migration land, all four answer
+    // 503 accounts_not_ready, mapped to [AccountError.NOT_READY].
+    // ------------------------------------------------------------------
+
+    /** Creates a Tunvio account and stores the issued session. */
+    suspend fun signUp(username: String, email: String, password: String): AccountCallResult<AccountSession> =
+        authSessionCall("/api/auth/signup", BackendPayloads.signUpJson(username, email, password))
+
     /**
-     * POSTs [body] and returns the decoded JSON object on a 2xx, or
-     * null on any failure whatsoever. Runs on IO; swallows everything.
+     * Signs in. The backend rotates the token on every login (one live
+     * session per account), so the fresh one replaces the stored one.
      */
-    private suspend fun postJson(path: String, body: String, token: String?): JSONObject? =
+    suspend fun signIn(username: String, password: String): AccountCallResult<AccountSession> =
+        authSessionCall("/api/auth/login", BackendPayloads.signInJson(username, password))
+
+    /**
+     * Asks the backend to email a 6-digit reset code. The endpoint
+     * answers 200 whether or not the email has an account (no
+     * enumeration), so Success only means "if it exists, it's sent".
+     */
+    suspend fun requestPasswordReset(email: String): AccountCallResult<Unit> =
+        when (val raw = postRaw("/api/auth/forgot", BackendPayloads.forgotJson(email), token = null)) {
+            null -> AccountCallResult.Failure(AccountError.NETWORK)
+            else -> if (raw.statusCode in 200..299) {
+                AccountCallResult.Success(Unit)
+            } else {
+                AccountCallResult.Failure(AccountErrors.fromResponse(raw.statusCode, raw.errorCode))
+            }
+        }
+
+    /**
+     * Completes a password reset. Success revokes the account's live
+     * session server-side, so any session stored here is dropped too —
+     * the user signs in again with the new password.
+     */
+    suspend fun resetPassword(email: String, code: String, newPassword: String): AccountCallResult<Unit> =
+        when (val raw = postRaw("/api/auth/reset", BackendPayloads.resetJson(email, code, newPassword), token = null)) {
+            null -> AccountCallResult.Failure(AccountError.NETWORK)
+            else -> if (raw.statusCode in 200..299) {
+                preferences.clearAccountSession()
+                AccountCallResult.Success(Unit)
+            } else {
+                AccountCallResult.Failure(AccountErrors.fromResponse(raw.statusCode, raw.errorCode))
+            }
+        }
+
+    private suspend fun authSessionCall(path: String, body: String): AccountCallResult<AccountSession> {
+        val raw = postRaw(path, body, token = null)
+            ?: return AccountCallResult.Failure(AccountError.NETWORK)
+        if (raw.statusCode !in 200..299) {
+            return AccountCallResult.Failure(AccountErrors.fromResponse(raw.statusCode, raw.errorCode))
+        }
+        val json = raw.json ?: return AccountCallResult.Failure(AccountError.UNKNOWN)
+        val userId = json.optString("userId").takeIf { it.isNotBlank() }
+            ?: return AccountCallResult.Failure(AccountError.UNKNOWN)
+        val token = json.optString("token").takeIf { it.isNotBlank() }
+            ?: return AccountCallResult.Failure(AccountError.UNKNOWN)
+        val username = json.optString("username").takeIf { it.isNotBlank() }
+            ?: return AccountCallResult.Failure(AccountError.UNKNOWN)
+        preferences.saveAccountSession(userId, token, username)
+        return AccountCallResult.Success(AccountSession(userId, token, username))
+    }
+
+    /**
+     * POSTs with the effective identity token, like [postJson], but a
+     * 401 while a Tunvio account session is held means that session is
+     * dead (rotated by a login elsewhere, or revoked by a password
+     * reset): drop to signed-out state so the app falls back to the
+     * guest identity and the account row offers sign-in again. A guest
+     * token's 401 keeps the old swallow-it behaviour.
+     */
+    private suspend fun postAuthed(path: String, body: String, token: String): JSONObject? {
+        val raw = postRaw(path, body, token) ?: return null
+        if (raw.statusCode == 401) {
+            if (preferences.current().isAccountSignedIn) {
+                preferences.clearAccountSession()
+            }
+            return null
+        }
+        return if (raw.statusCode in 200..299) raw.json else null
+    }
+
+    /** Raw outcome of one POST: status, decoded body (if any), and the
+     *  body's `error` code (if any). */
+    private data class RawResponse(
+        val statusCode: Int,
+        val json: JSONObject?,
+        val errorCode: String?,
+    )
+
+    /**
+     * POSTs [body] and returns the raw outcome, or null on a transport
+     * failure (offline, DNS, timeout). Runs on IO; swallows everything.
+     */
+    private suspend fun postRaw(path: String, body: String, token: String?): RawResponse? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val builder = Request.Builder()
@@ -232,12 +354,25 @@ class TunvioBackendClient @Inject constructor(
                     .post(body.toRequestBody(JSON_MEDIA_TYPE))
                 if (token != null) builder.header("Authorization", "Bearer $token")
                 httpClient.newCall(builder.build()).execute().use { response ->
-                    if (!response.isSuccessful) return@use null
-                    val text = response.body?.string() ?: return@use null
-                    JSONObject(text)
+                    val text = response.body?.string()
+                    val json = text?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    RawResponse(
+                        statusCode = response.code,
+                        json = json,
+                        errorCode = json?.optString("error")?.takeIf { it.isNotBlank() },
+                    )
                 }
             }.getOrNull()
         }
+
+    /**
+     * POSTs [body] and returns the decoded JSON object on a 2xx, or
+     * null on any failure whatsoever. Runs on IO; swallows everything.
+     */
+    private suspend fun postJson(path: String, body: String, token: String?): JSONObject? {
+        val raw = postRaw(path, body, token) ?: return null
+        return if (raw.statusCode in 200..299) raw.json else null
+    }
 
     private companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

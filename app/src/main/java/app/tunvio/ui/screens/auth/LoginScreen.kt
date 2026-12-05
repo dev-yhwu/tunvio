@@ -86,6 +86,8 @@ fun LoginScreen(
     onDismissError: (() -> Unit)? = null,
     errorMessage: String? = null,
     isBusy: Boolean = false,
+    onOpenSignIn: (() -> Unit)? = null,
+    onOpenSignUp: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
     onLegacyFriendlyModeChange: (Boolean) -> Unit = {},
     isLegacyFriendlyMode: Boolean = true,
@@ -217,6 +219,37 @@ fun LoginScreen(
                     )
                 }
                 Spacer(Modifier.height(30.dp))
+
+                // Tunvio's own account (optional): username + password
+                // against our backend, so likes/playlists sync under
+                // the user's identity. Playback never depends on it.
+                if (onOpenSignUp != null) {
+                    Button(
+                        onClick = onOpenSignUp,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color.Black,
+                            disabledContainerColor = Color(0xFF3A3A3A),
+                            disabledContentColor = Color(0xFF9E9E9E),
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                    ) {
+                        Text(stringResource(R.string.acct_create_account), fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                if (onOpenSignIn != null) {
+                    TextButton(
+                        onClick = onOpenSignIn,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.acct_have_account), color = Color(0xFFBDBDBD))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 // Guest mode (account-free, local-first) — outlined.
                 // Kept as a full entry action of its own: the guest-name

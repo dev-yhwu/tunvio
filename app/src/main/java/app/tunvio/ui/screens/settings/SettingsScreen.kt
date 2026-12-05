@@ -477,6 +477,9 @@ fun SettingsScreen(
     onOpenExternalImport: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onOpenSpotifyTokenImport: () -> Unit = {},
+    accountUsername: String? = null,
+    onOpenAccount: () -> Unit = {},
+    onSignOutAccount: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val session by viewModel.session.collectAsStateWithLifecycle()
@@ -720,6 +723,31 @@ fun SettingsScreen(
             ) {
                 when (tab) {
                     null -> {
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SectionLabel("Account")
+                                KeySettingCard(
+                                    icon = Icons.Filled.Person,
+                                    iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    title = accountUsername
+                                        ?: stringResource(R.string.acct_settings_title),
+                                    subtitle = if (accountUsername != null) {
+                                        stringResource(R.string.acct_settings_signed_in)
+                                    } else {
+                                        stringResource(R.string.acct_settings_signed_out)
+                                    },
+                                    onClick = { if (accountUsername == null) onOpenAccount() },
+                                    actionLabel = if (accountUsername != null) {
+                                        stringResource(R.string.acct_sign_out)
+                                    } else {
+                                        null
+                                    },
+                                    onAction = if (accountUsername != null) onSignOutAccount else null,
+                                )
+                            }
+                        }
 
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

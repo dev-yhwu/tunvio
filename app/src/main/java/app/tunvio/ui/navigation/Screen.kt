@@ -9,6 +9,11 @@ package app.tunvio.ui.navigation
 sealed class Screen(val route: String) {
     data object Splash : Screen("splash")
     data object Login : Screen("login")
+
+    // Tunvio's own accounts (backend /api/auth/*), pushed over Login or Settings
+    data object SignIn : Screen("sign_in")
+    data object SignUp : Screen("sign_up")
+    data object ForgotPassword : Screen("forgot_password")
     data object MainShell : Screen("main_shell")
 
     // Bottom-nav swipeable tabs (Home module wires these + the pager together)
