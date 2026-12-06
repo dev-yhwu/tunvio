@@ -48,6 +48,17 @@ class Ipv4FirstDnsResolver(
         if (!isGoogleVideoHost(hostname)) return
         val identity = networkIdentityProvider()
         if (identity.isBlank()) return
+        // A stream URL's family pin outranks the latch in orderDnsResults,
+        // so a pin minted while IPv6 still worked would keep every later
+        // googlevideo lookup on the dead family even after this failure
+        // latches the network to IPv4 (v1.18.0 hunt, C3). The failure just
+        // proved the pin wrong for this network: drop it and let the latch
+        // govern until a newly minted URL pins a family that works.
+        if (pinnedFamily == AddressFamily.IPV6 && pinnedFamilyNetwork == identity) {
+            pinnedFamily = null
+            pinnedFamilyNetwork = null
+            Log.i(TAG, "IPv6 connect to $hostname failed; dropping the minted-URL IPv6 pin for this network")
+        }
         if (ipv4LatchedNetworks.add(identity)) {
             Log.i(TAG, "IPv6 connect to $hostname failed; latching network to IPv4-first")
         }
@@ -58,6 +69,12 @@ class Ipv4FirstDnsResolver(
         pinnedFamily = family
         pinnedFamilyNetwork = if (family != null) networkIdentityProvider() else null
     }
+
+    /** The family currently pinned for googlevideo lookups, if any (test-visible). */
+    internal val currentPinnedFamily: AddressFamily? get() = pinnedFamily
+
+    /** Whether [identity] has latched to IPv4-first (test-visible). */
+    internal fun isLatchedFor(identity: String): Boolean = identity in ipv4LatchedNetworks
 
     private val dohClient: OkHttpClient by lazy {
         val builder = bootstrapClient?.newBuilder() ?: OkHttpClient.Builder()

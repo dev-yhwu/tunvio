@@ -981,6 +981,10 @@ class SettingsViewModel @Inject constructor(
         sb.appendLine("placedWidgets=${placedWidgets ?: "<lookup failed>"}")
         sb.appendLine("---- crashes (persisted across restarts) ----")
         sb.appendLine(readCrashReports())
+        sb.appendLine("---- playback journal (this process) ----")
+        sb.appendLine(readPlaybackJournal())
+        sb.appendLine("---- persisted diagnostics log (tail; survives restarts) ----")
+        sb.appendLine(readPersistedLogTail())
         sb.appendLine("---- startup trail (how far the last launches got) ----")
         sb.appendLine(runCatching { app.tunvio.StartupTrail.readTail(context) }.getOrDefault("(startup trail unavailable)"))
         sb.appendLine("---- logcat (this process) ----")
@@ -988,6 +992,40 @@ class SettingsViewModel @Inject constructor(
         sb.appendLine("---- end ----")
         sb.toString()
     }
+
+    /** The in-memory playback journal: stream opens, resolve failures
+     *  (with the failing stage/client), route rebuilds and decoder
+     *  fallbacks for THIS process. Before v1.18.0 this ring existed but
+     *  was never exported, so a failed play left no trace in the share. */
+    private fun readPlaybackJournal(): String = runCatching {
+        val lines = app.tunvio.playback.PlaybackDiagnostics.snapshot()
+        if (lines.isEmpty()) "(no playback events recorded)" else lines.joinToString("\n")
+    }.getOrElse { "(playback journal unavailable: ${it.message})" }
+
+    /** Tail of the on-disk diagnostics log (AppLog). WARN+ records are
+     *  persisted in release builds — including the resolve-failure lines
+     *  StreamApi mirrors there — so this section keeps a failed play
+     *  visible in the export even after the app was restarted, when the
+     *  logcat section below (current pid only) no longer contains it. */
+    private fun readPersistedLogTail(): String = runCatching {
+        val dir = java.io.File(context.filesDir, "diagnostics/logs")
+        val files = dir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("log-") }
+            ?.sortedByDescending { it.name }
+            .orEmpty()
+        if (files.isEmpty()) return@runCatching "(no persisted log files)"
+        val lines = ArrayDeque<String>()
+        // Newest file first; stop once the tail budget is filled.
+        for (file in files) {
+            if (lines.size >= PERSISTED_LOG_TAIL_LINES) break
+            val fileLines = file.readLines(Charsets.UTF_8)
+            for (line in fileLines.asReversed()) {
+                if (lines.size >= PERSISTED_LOG_TAIL_LINES) break
+                lines.addFirst(line)
+            }
+        }
+        lines.joinToString("\n").ifBlank { "(persisted log empty)" }
+    }.getOrElse { "(persisted log unavailable: ${it.message})" }
 
     /** Dumps this process's logcat ring buffer. An app may always read its
      *  own logs without any permission; capped to the newest lines so the
@@ -1038,6 +1076,7 @@ class SettingsViewModel @Inject constructor(
     private companion object {
         const val LOGCAT_MAX_LINES = 3000
         const val LOGCAT_TIMEOUT_SEC = 8L
+        const val PERSISTED_LOG_TAIL_LINES = 300
         const val LEGACY_CRASH_LOG = "katmusic_crash_guard.log"
     }
 

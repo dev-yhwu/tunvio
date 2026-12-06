@@ -88,6 +88,49 @@ class StreamResolveTest {
     }
 
     @Test
+    fun entryMintedOnAnotherNetworkIsAMiss() {
+        // v1.18.0 hunt, C4: the disk-persisted cache is consulted before
+        // StreamApi's network-keyed cache; a URL minted on one network
+        // must not be served after the device moves to another.
+        var network = "wifi-home"
+        val cache = PlaybackStreamCache(tempDir(), networkIdentityProvider = { network })
+        cache.putFromPlayback(entry(idA, "https://cdn.example/a"))
+        assertEquals("https://cdn.example/a", cache.get(idA)?.streamUrl)
+
+        network = "mobile-data"
+        assertNull(cache.get(idA))
+    }
+
+    @Test
+    fun networkBindingSurvivesDiskReload() {
+        val dir = tempDir()
+        var network = "wifi-home"
+        PlaybackStreamCache(dir, networkIdentityProvider = { network })
+            .putFromPlayback(entry(idA, "https://cdn.example/a", expiresAt = 60_000_000L))
+
+        network = "cafe-wifi"
+        val reloaded = PlaybackStreamCache(dir, networkIdentityProvider = { network })
+        assertNull(reloaded.get(idA))
+        // The mismatch also drops the entry (same treatment as an expired
+        // one): a route-bound URL is not worth keeping for a network the
+        // device may never rejoin, and re-resolution is the normal path.
+        network = "wifi-home"
+        val backHome = PlaybackStreamCache(dir, networkIdentityProvider = { network })
+        assertNull(backHome.get(idA))
+    }
+
+    @Test
+    fun unknownNetworkNeverRefusesAnEntry() {
+        var network = ""
+        val cache = PlaybackStreamCache(tempDir(), networkIdentityProvider = { network })
+        cache.putFromPlayback(entry(idA, "https://cdn.example/a"))
+        network = "mobile-data"
+        // The entry was stamped with an unknown ("") network, so nothing
+        // can be proven different: it stays servable.
+        assertEquals("https://cdn.example/a", cache.get(idA)?.streamUrl)
+    }
+
+    @Test
     fun staleTokenDoesNotPublish() = runBlocking {
         val cache = PlaybackStreamCache(tempDir())
         val resolver = PlaybackResolver(cache, noopLogger)

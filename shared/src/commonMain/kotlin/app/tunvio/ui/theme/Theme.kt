@@ -24,8 +24,14 @@ val LocalHideNavTabs = staticCompositionLocalOf { false }
  * Liquid-glass material switch, shared so both platforms' chrome agrees.
  * Android keeps the Backdrop-backed rendering (ui/theme/LiquidGlass.kt in
  * :app); desktop reads the same token for its tonal surfaces.
+ *
+ * The no-provider fallback is TRUE (v1.18.0): glass is the product default,
+ * so a surface composed before the theme state lands — or outside the
+ * provider entirely — must render the glass (Modern) look, never silently
+ * fall back to the flat Classic rendering. TunvioTheme always provides the
+ * stored value explicitly; this default only governs the unprovided case.
  */
-val LocalLiquidGlass = staticCompositionLocalOf { false }
+val LocalLiquidGlass = staticCompositionLocalOf { true }
 
 /** Material 3 (rather than glass) navigation bar switch. */
 val LocalMd3NavBar = staticCompositionLocalOf { false }

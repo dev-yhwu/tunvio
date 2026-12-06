@@ -15,6 +15,17 @@ class PlaybackStreamCache(
     private val directory: File,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
     private val maxEntries: Int = MAX_ENTRIES,
+    /**
+     * Identity of the device's current network. Entries are stamped with
+     * it when stored and refused when read back on a different network
+     * (v1.18.0 hunt, C4): this cache is disk-persisted and consulted
+     * BEFORE StreamApi's own network-keyed cache, so without the binding
+     * it happily served a URL minted on home Wi-Fi after the device moved
+     * to mobile data — a guaranteed 403 on the first tap after every
+     * network switch, recovered only through the player-error path. An
+     * empty identity (unknown network) never refuses an entry.
+     */
+    private val networkIdentityProvider: () -> String = { "" },
 ) {
     private val memory = ConcurrentHashMap<String, StreamCache>()
     private val order = ArrayDeque<String>()
@@ -42,6 +53,18 @@ class PlaybackStreamCache(
                 "CACHE_EXPIRY",
                 stored.youtubeVideoId,
                 "trackId=${stored.trackId} expiresAt=${stored.expiresAt} remainingMs=$remaining",
+            )
+            invalidate(identity)
+            return null
+        }
+        val currentNetwork = networkIdentityProvider()
+        if (stored.networkId.isNotBlank() && currentNetwork.isNotBlank() &&
+            stored.networkId != currentNetwork
+        ) {
+            log(
+                "CACHE_NETWORK_MISMATCH",
+                stored.youtubeVideoId,
+                "trackId=${stored.trackId} mintedNetwork=${stored.networkId} currentNetwork=$currentNetwork",
             )
             invalidate(identity)
             return null
@@ -88,14 +111,18 @@ class PlaybackStreamCache(
     private fun store(entry: StreamCache, replace: Boolean, source: String): Boolean {
         require(entry.trackId.isNotBlank() && entry.youtubeVideoId.isNotBlank())
         require(entry.streamUrl.isNotBlank()) { "streamUrl is required" }
+        // Stamp the minting network at the single write choke point so
+        // every producer (playback, prefetch, detached extract) is bound
+        // without each having to know about networks.
+        val stamped = entry.copy(networkId = networkIdentityProvider())
         synchronized(lock) {
-            val key = entry.youtubeVideoId
+            val key = stamped.youtubeVideoId
             val existing = memory[key]
             if (!replace && existing != null && existing.streamUrl.isNotBlank() && !existing.isExpired(nowMs())) {
                 log("CACHE_HIT", key, "source=$source keptExisting=true expiresAt=${existing.expiresAt}")
                 return false
             }
-            memory[key] = entry
+            memory[key] = stamped
             order.remove(key)
             order.addLast(key)
             trimLocked()
@@ -103,8 +130,8 @@ class PlaybackStreamCache(
             log(
                 "CACHE_INSERT",
                 key,
-                "source=$source trackId=${entry.trackId} expiresAt=${entry.expiresAt} " +
-                    "url=${entry.streamUrl.substringBefore('?').take(80)}",
+                "source=$source trackId=${stamped.trackId} expiresAt=${stamped.expiresAt} " +
+                    "url=${stamped.streamUrl.substringBefore('?').take(80)}",
             )
             return true
         }

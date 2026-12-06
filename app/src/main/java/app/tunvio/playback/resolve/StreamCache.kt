@@ -44,6 +44,14 @@ data class StreamCache(
     val sampleRateHz: Int? = null,
     val mediaCacheKey: String = "",
     val userAgent: String? = null,
+    /**
+     * Identity of the network this URL was minted on (v1.18.0). A signed
+     * googlevideo URL is bound to the route/egress of its minting network;
+     * serving it on another network draws a 403. Empty for entries written
+     * before v1.18.0 and whenever the identity is unknown — those are
+     * accepted, since an unknown network cannot be proven different.
+     */
+    val networkId: String = "",
 ) {
     val cacheKey: String get() = "$trackId+$youtubeVideoId"
 

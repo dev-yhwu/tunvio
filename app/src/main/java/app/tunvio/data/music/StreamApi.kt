@@ -2210,9 +2210,18 @@ class StreamApi @Inject constructor(
                 }
                 streamCache.remove(entry.key, entry.value)
                 lastResolvedStreams.remove(resolutionKey(videoId, authScope), stream)
-                if (stream.expiresAtEpochMs == null || stream.expiresAtEpochMs - now > URL_EXPIRY_MARGIN_MS) {
-                    reportPlaybackFailure(videoId, stream)
-                }
+                // Deliberately NO reportPlaybackFailure here (v1.18.0
+                // hunt, C2): this branch only proves the cache entry is
+                // old (past the in-memory TTL) or its URL aged out — it
+                // never proved the URL was refused. The old code reported
+                // it as a playback failure whenever the URL was not near
+                // expiry, which benched the minting client for this video
+                // and, worse, indicted the stream's PO-token generation:
+                // reportTokenRejected discards the minter and evicts
+                // EVERY cached stream that generation minted, across all
+                // videos. One song's routine cache ageing could therefore
+                // nuke the minter and the whole warm cache mid-session.
+                // Real refusals still arrive via MusicPlayer's error path.
                 logStreamEvent("cache-rejected", stream)
             }
 
@@ -2935,6 +2944,26 @@ class StreamApi @Inject constructor(
             STREAM_LOG_TAG,
             "[YOUTUBE] id=$videoId resolve=${if (failed) "failed" else "ok"} $summary",
         )
+        if (failed) {
+            // A failed resolve must leave a trace the user can actually
+            // hand over (v1.18.0 hunt, C5): the logcat line above dies
+            // with the process, and the diagnostics export reads logcat
+            // for the CURRENT pid only — so a failure followed by an app
+            // restart (the natural "it failed, I reopened it to share
+            // diagnostics" flow) vanished without naming the stage or
+            // client that failed. Mirror the attempt summary into the
+            // playback journal (exported by Share diagnostics) and into
+            // the persisted diagnostics log (AppLog WARN survives
+            // restarts in release builds and is exported too).
+            app.tunvio.playback.PlaybackDiagnostics.event(
+                "Resolve",
+                "id=$videoId resolve=failed $summary",
+            )
+            app.tunvio.diagnostics.AppLog.w(
+                STREAM_LOG_TAG,
+                "[YOUTUBE] id=$videoId resolve=failed $summary",
+            )
+        }
     }
 
     private fun logStage(videoId: String, stage: String, startedAt: Long? = null) {
@@ -3343,13 +3372,23 @@ class StreamApi @Inject constructor(
                 callTimeoutMs?.let { call.timeout().timeout(it, TimeUnit.MILLISECONDS) }
                 val (status, text) = call.readResponseBody()
                 if (status !in 200..299) {
-                    if (status == 400 || status == 403 || status == 429) {
-                        webConfig = null
-                        if (attempt < maxAttempts && (status == 400 || status == 403)) {
-                            val freshVisitor = fetchFreshVisitorData()
-                            if (!freshVisitor.isNullOrBlank()) {
-                                webConfig = WebConfig(FALLBACK_WEB_KEY, FALLBACK_WEB_VERSION, freshVisitor)
-                            }
+                    // A 400/403 from ONE client must not wipe the shared
+                    // web config (v1.18.0 hunt, C1): the refusal indicts
+                    // that client's request, not the visitor session every
+                    // other client and resolve depends on. The old code
+                    // nulled webConfig on any 400/403/429 — including the
+                    // fast path's single-attempt calls and plain 429 rate
+                    // limits — forcing every later resolve to re-scrape
+                    // visitor data (throttled to one attempt a minute on
+                    // the fast path) and degrading the whole roster on
+                    // networks where the scrape is slow. Now: on 400/403
+                    // try to REPLACE the config with a fresh-visitor one
+                    // for the retry; on failure keep the existing config.
+                    // A 429 never touches the config at all.
+                    if (attempt < maxAttempts && (status == 400 || status == 403)) {
+                        val freshVisitor = fetchFreshVisitorData()
+                        if (!freshVisitor.isNullOrBlank()) {
+                            webConfig = WebConfig(FALLBACK_WEB_KEY, FALLBACK_WEB_VERSION, freshVisitor)
                         }
                     }
                     throw InnerTubeHttpException(status)

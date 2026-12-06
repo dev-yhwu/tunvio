@@ -245,32 +245,17 @@ fun KatMusicNavHost(
             val gateViewModel: LaunchGateViewModel = hiltViewModel()
             val gateTarget by gateViewModel.gateTarget.collectAsStateWithLifecycle()
             val webAuthState by authViewModel.webAuthState.collectAsStateWithLifecycle()
-            val tasteViewModel: app.tunvio.ui.screens.auth.TastePickViewModel = hiltViewModel()
-            val tasteState by tasteViewModel.state.collectAsStateWithLifecycle()
 
             // Onboarding: any onboarded signal (Last.fm session or the
-            // guest flag) moves on — but a FIRST launch in this version
-            // detours through the taste pick first (v1.17.0), so Home
-            // opens on the user's artists, not regional browse. The
-            // detour only arms from the Login flow: returning users
-            // (Splash gate → MainShell directly) and pre-v1.17.0
-            // installs are never interrupted by it. tasteState stays
-            // null until DataStore answers, so the gate never guesses.
-            LaunchedEffect(gateTarget, webAuthState, tasteState) {
+            // guest flag) moves straight on to MainShell. No first-launch
+            // detour: the v1.17.0 taste pick was removed in v1.18.0 at the
+            // user's order — a first launch goes into the app directly.
+            LaunchedEffect(gateTarget, webAuthState) {
                 if (gateTarget == LaunchGateViewModel.GateTarget.MainShell &&
                     webAuthState == app.tunvio.ui.screens.auth.WebAuthState.Idle
                 ) {
-                    val taste = tasteState
-                    if (taste != null) {
-                        if (taste.done) {
-                            navController.navigate(Screen.MainShell.route) {
-                                popUpTo(Screen.Login.route) { inclusive = true }
-                            }
-                        } else {
-                            navController.navigate(Screen.TastePick.route) {
-                                popUpTo(Screen.Login.route) { inclusive = true }
-                            }
-                        }
+                    navController.navigate(Screen.MainShell.route) {
+                        popUpTo(Screen.Login.route) { inclusive = true }
                     }
                 }
             }
@@ -298,23 +283,6 @@ fun KatMusicNavHost(
                     navController.navigate(Screen.SignUp.route)
                 },
             )
-        }
-
-        // First-launch taste pick (v1.17.0). Reached only from the
-        // Login flow above; finishing lands on MainShell with the
-        // Login/TastePick stretch popped off the stack.
-        composable(Screen.TastePick.route) {
-            val tasteViewModel: app.tunvio.ui.screens.auth.TastePickViewModel = hiltViewModel()
-            BackAwareScreen(onBack = { /* one-time gate: no back out of the pick */ }) {
-                app.tunvio.ui.screens.auth.TastePickScreen(
-                    viewModel = tasteViewModel,
-                    onFinished = {
-                        navController.navigate(Screen.MainShell.route) {
-                            popUpTo(Screen.TastePick.route) { inclusive = true }
-                        }
-                    },
-                )
-            }
         }
 
         // Tunvio's own accounts. Success simply pops back: from Login

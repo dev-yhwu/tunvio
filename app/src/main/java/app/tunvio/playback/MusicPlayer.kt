@@ -271,6 +271,7 @@ class MusicPlayer @Inject constructor(
     private val moduleDrmFactory: ModuleDrmFactory,
     private val losslessMusicApi: LosslessMusicApi,
     private val sponsorBlock: app.tunvio.data.sponsorblock.SponsorBlockRepository,
+    private val networkMonitor: app.tunvio.data.network.NetworkMonitor,
 ) {
 
     private val appContext = context.applicationContext
@@ -288,6 +289,7 @@ class MusicPlayer @Inject constructor(
             // halfway through.
             innerTube.resolveAudioStream(videoId, preferredCodec = preferredCodec)
         },
+        networkIdentityProvider = { networkMonitor.currentNetworkIdentity() },
     )
     private val streamResolutionWakeLock by lazy {
         (appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.newWakeLock(
