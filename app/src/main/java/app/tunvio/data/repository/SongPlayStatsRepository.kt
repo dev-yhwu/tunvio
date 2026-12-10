@@ -65,6 +65,15 @@ class SongPlayStatsRepository @Inject constructor(
 
     suspend fun allStats(): List<SongPlayStatsEntity> = dao.getAll()
 
+    /**
+     * Bulk write for the history restore (v1.19.0): rows merged by
+     * HistoryMerge land through the same DAO every shelf reads — the
+     * restore adds no read paths of its own.
+     */
+    suspend fun restoreMerged(entities: List<SongPlayStatsEntity>) {
+        if (entities.isNotEmpty()) dao.upsertAll(entities)
+    }
+
     suspend fun mostPlayedSince(days: Int = 30, limit: Int = 100): List<SongPlayStatsEntity> =
         dao.mostPlayedSince(System.currentTimeMillis() - days * 86_400_000L, limit)
 

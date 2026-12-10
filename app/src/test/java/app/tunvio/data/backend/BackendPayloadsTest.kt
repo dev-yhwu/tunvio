@@ -156,4 +156,59 @@ class BackendPayloadsTest {
         // A playlist without an id can't be restored under a stable id.
         assertEquals(listOf("9"), messy.playlists.map { it.id })
     }
+
+    @Test
+    fun parseHistoryDecodesTheContractShape() {
+        // The backend's listening_events never stored a video id, so
+        // identity is (title, artist) and videoId arrives empty.
+        val tracks = BackendPayloads.parseHistory(
+            JSONObject(
+                """{"tracks": [
+                    {"videoId": "", "title": "Mist", "artist": "EsDeeKid",
+                     "playCount": 12, "completedCount": 9,
+                     "lastPlayedAt": "2026-12-01T10:15:30.000Z"},
+                    {"videoId": "", "title": "Tartan", "artist": "EsDeeKid",
+                     "playCount": 4, "completedCount": 4,
+                     "lastPlayedAt": "2026-11-30T08:00:00+05:45"}
+                ]}""",
+            ),
+        )
+        assertEquals(2, tracks.size)
+        assertEquals("", tracks[0].videoId)
+        assertEquals("Mist", tracks[0].title)
+        assertEquals("EsDeeKid", tracks[0].artist)
+        assertEquals(12, tracks[0].playCount)
+        assertEquals(9, tracks[0].completedCount)
+        assertEquals(
+            java.time.Instant.parse("2026-12-01T10:15:30.000Z").toEpochMilli(),
+            tracks[0].lastPlayedAtMillis,
+        )
+        assertEquals(
+            java.time.Instant.parse("2026-11-30T02:15:00.000Z").toEpochMilli(),
+            tracks[1].lastPlayedAtMillis,
+        )
+    }
+
+    @Test
+    fun parseHistoryToleratesMissingAndMalformedEntries() {
+        assertTrue(BackendPayloads.parseHistory(JSONObject("""{"ok":true}""")).isEmpty())
+
+        val messy = BackendPayloads.parseHistory(
+            JSONObject(
+                """{"tracks": [
+                    {"playCount": 3},
+                    {"title": "Kept", "artist": "A", "playCount": -2,
+                     "completedCount": 3, "lastPlayedAt": "not-a-date"},
+                    "junk"
+                ]}""",
+            ),
+        )
+        // The metadata-less entry and the non-object are skipped; the
+        // kept entry clamps its negative count and zeroes its bad date.
+        assertEquals(1, messy.size)
+        assertEquals("Kept", messy.single().title)
+        assertEquals(0, messy.single().playCount)
+        assertEquals(3, messy.single().completedCount)
+        assertEquals(0L, messy.single().lastPlayedAtMillis)
+    }
 }

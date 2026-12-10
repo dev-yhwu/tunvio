@@ -89,6 +89,64 @@ object BackendPayloads {
         val tracks: List<SyncTrack>,
     )
 
+    /**
+     * One track in a GET /api/history response (v1.19.0): the server's
+     * per-track listening totals, aggregated from the events this app
+     * reported. Identity is (title, artist) — the backend's
+     * listening_events table never stored a video id, so [videoId]
+     * arrives as the empty string (its "match me" convention) and is
+     * carried only so the wire shape stays uniform with [SyncTrack].
+     * [playCount] counts play starts, [completedCount] counts
+     * completions, [lastPlayedAtMillis] is the newest event's time.
+     */
+    data class HistoryTrack(
+        val videoId: String,
+        val title: String,
+        val artist: String,
+        val playCount: Int,
+        val completedCount: Int,
+        val lastPlayedAtMillis: Long,
+    )
+
+    /**
+     * Decodes a GET /api/history response:
+     * `{ "tracks": [{videoId, title, artist, playCount, completedCount,
+     * lastPlayedAt}] }`. Tolerant like [parseLibrary]: a missing array
+     * decodes as empty, malformed or metadata-less entries are skipped,
+     * negative counts clamp to zero, and an unparseable timestamp
+     * decodes as 0 (the merge's max() then keeps the local value).
+     */
+    fun parseHistory(json: JSONObject): List<HistoryTrack> {
+        val tracks = mutableListOf<HistoryTrack>()
+        val array = json.optJSONArray("tracks") ?: return tracks
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val title = item.optString("title")
+            val artist = item.optString("artist")
+            if (title.isBlank() && artist.isBlank()) continue
+            tracks.add(
+                HistoryTrack(
+                    videoId = item.optString("videoId"),
+                    title = title,
+                    artist = artist,
+                    playCount = item.optInt("playCount").coerceAtLeast(0),
+                    completedCount = item.optInt("completedCount").coerceAtLeast(0),
+                    lastPlayedAtMillis = parseIsoToMillis(item.optString("lastPlayedAt")),
+                ),
+            )
+        }
+        return tracks
+    }
+
+    /** ISO-8601 → epoch millis; 0 when the value is absent or unreadable. */
+    private fun parseIsoToMillis(value: String): Long {
+        val text = value.trim()
+        if (text.isBlank()) return 0L
+        runCatching { return java.time.Instant.parse(text).toEpochMilli() }
+        runCatching { return java.time.OffsetDateTime.parse(text).toInstant().toEpochMilli() }
+        return 0L
+    }
+
     private fun trackJson(track: SyncTrack): JSONObject {
         val json = JSONObject()
             .put("videoId", track.videoId)
@@ -325,6 +383,28 @@ class TunvioBackendClient @Inject constructor(
         if (raw.statusCode !in 200..299) return null
         val json = raw.json ?: return null
         return BackendPayloads.parseLibrary(json)
+    }
+
+    /**
+     * Pulls the server's per-track listening totals (GET /api/history)
+     * for the history restore (v1.19.0). The exact twin of
+     * [fetchLibrary]: null on ANY failure, and a 401 drops a held
+     * account session the same way, so the app falls back to the guest
+     * identity. Never throws.
+     */
+    suspend fun fetchHistory(): List<BackendPayloads.HistoryTrack>? {
+        if (!ensureRegistered()) return null
+        val token = preferences.current().effectiveToken ?: return null
+        val raw = getRaw(path = "/api/history", token = token) ?: return null
+        if (raw.statusCode == 401) {
+            if (preferences.current().isAccountSignedIn) {
+                preferences.clearAccountSession()
+            }
+            return null
+        }
+        if (raw.statusCode !in 200..299) return null
+        val json = raw.json ?: return null
+        return BackendPayloads.parseHistory(json)
     }
 
     // ------------------------------------------------------------------

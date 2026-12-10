@@ -73,6 +73,7 @@ class BackendPreferences @Inject constructor(
         val ACCOUNT_USERNAME = stringPreferencesKey("backend_account_username")
         val LAST_ACCOUNT_USERNAME = stringPreferencesKey("backend_last_account_username")
         val LIBRARY_HYDRATED_FOR_USER_ID = stringPreferencesKey("backend_library_hydrated_for_user_id")
+        val HISTORY_HYDRATED_FOR_USER_ID = stringPreferencesKey("backend_history_hydrated_for_user_id")
     }
 
     /**
@@ -183,5 +184,19 @@ class BackendPreferences @Inject constructor(
 
     suspend fun setLibraryHydratedForUserId(userId: String) {
         dataStore.edit { it[Keys.LIBRARY_HYDRATED_FOR_USER_ID] = userId }
+    }
+
+    /**
+     * The history restore's own hydration marker (v1.19.0), kept
+     * separate from the library one: the two pulls succeed or fail
+     * independently (an install hydrated under v1.17.0 has the library
+     * marker but must still pull its history once), and neither one's
+     * failure may re-trigger or block the other.
+     */
+    suspend fun historyHydratedForUserId(): String? =
+        dataStore.data.recoverPreferences("BackendPreferences").first()[Keys.HISTORY_HYDRATED_FOR_USER_ID]?.takeIf { it.isNotBlank() }
+
+    suspend fun setHistoryHydratedForUserId(userId: String) {
+        dataStore.edit { it[Keys.HISTORY_HYDRATED_FOR_USER_ID] = userId }
     }
 }

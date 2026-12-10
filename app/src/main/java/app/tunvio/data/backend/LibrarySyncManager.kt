@@ -2,11 +2,13 @@ package app.tunvio.data.backend
 
 import app.tunvio.data.generate.GeneratedTrack
 import app.tunvio.data.generate.youtubeVideoIdOrNull
+import app.tunvio.data.local.db.SongPlayStatsEntity
 import app.tunvio.data.playlist.LIKED_SONGS_MODE
 import app.tunvio.data.playlist.LOCAL_SONGS_MODE
 import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.playlist.SavedPlaylist
 import app.tunvio.data.playlist.isYouTubeOnly
+import app.tunvio.data.repository.SongPlayStatsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,14 @@ import kotlinx.coroutines.sync.withLock
  *   server can only ADD, never delete a local item). This is what
  *   makes a sign-in on a new phone, or a reinstall, bring the user's
  *   old likes and playlists back.
+ * - History pull (v1.19.0): GET /api/history fetches the server's
+ *   per-track listening totals and merges them into the local
+ *   play-stats store (see [HistoryMerge]), so Most Played / Jump
+ *   back in / Top artists survive a reinstall too. It has its OWN
+ *   hydration marker: the two pulls succeed or fail independently,
+ *   a failed history pull leaves local stats untouched, and neither
+ *   pull can block sign-in — everything here is fire-and-forget
+ *   behind the same triggers as the library restore.
  *
  * WIPE PROTECTION (the reason the pull had to land together with the
  * gate): a full-replace push from an install that has not pulled yet
@@ -55,6 +65,7 @@ class LibrarySyncManager @Inject constructor(
     private val client: TunvioBackendClient,
     private val preferences: BackendPreferences,
     private val applicationScope: CoroutineScope,
+    private val songPlayStatsRepository: SongPlayStatsRepository,
 ) {
     @Volatile private var started = false
     @Volatile private var latest: List<SavedPlaylist> = emptyList()
@@ -110,6 +121,10 @@ class LibrarySyncManager @Inject constructor(
             val userId = preferences.current().effectiveUserId ?: return@withLock false
             resetGuardsIfIdentityChanged(userId)
             if (HydrationGate.isHydrated(preferences.libraryHydratedForUserId(), userId)) {
+                // Library already restored for this identity (e.g. an
+                // install hydrated under v1.17.0): the history restore
+                // has its own marker and still gets its chance.
+                restoreHistoryIfNeeded(userId)
                 return@withLock true
             }
             val server = client.fetchLibrary() ?: return@withLock false
@@ -119,10 +134,93 @@ class LibrarySyncManager @Inject constructor(
             // state, never the pre-restore snapshot.
             preferences.setLibraryHydratedForUserId(userId)
             latest = runCatching { playlistRepository.playlists.first() }.getOrDefault(latest)
+            restoreHistoryIfNeeded(userId)
             syncNow()
             true
         }.getOrDefault(false)
     }
+
+    /**
+     * Pulls the server's listening history and merges it into the
+     * local play-stats store, unless a successful pull already
+     * happened for [userId]. Independent of the library gate by
+     * design: any failure (offline, endpoint not live yet) leaves
+     * local stats untouched and the marker unset, so the next trigger
+     * retries. Never throws; the caller wraps it in the same
+     * runCatching as the library restore.
+     */
+    private suspend fun restoreHistoryIfNeeded(userId: String) {
+        if (HydrationGate.isHydrated(preferences.historyHydratedForUserId(), userId)) return
+        // A 401 during the library pull may have dropped the account
+        // session mid-flow, changing the effective identity: never
+        // pull (or mark) history for an identity no longer held.
+        if (preferences.current().effectiveUserId != userId) return
+        val server = client.fetchHistory() ?: return
+        applyServerHistory(server)
+        preferences.setHistoryHydratedForUserId(userId)
+    }
+
+    /**
+     * Merges pulled history into the play-stats store through the
+     * repository the shelves already read. Only rows the merge
+     * actually changed (or created) are written back.
+     */
+    private suspend fun applyServerHistory(server: List<BackendPayloads.HistoryTrack>) {
+        if (server.isEmpty()) return
+        val local = songPlayStatsRepository.allStats().map { it.toLocalStat() }
+
+        // Video-id healing from the user's own library: a stats row
+        // whose song sits in a playlist or the liked set inherits that
+        // row's YouTube id, so the shelves can render it as a playable
+        // card. The id always comes from the library — never invented.
+        val libraryVideoIds = HashMap<String, String>()
+        val playlists = runCatching { playlistRepository.playlists.first() }
+            .getOrDefault(emptyList())
+        for (playlist in playlists) {
+            for (track in playlist.tracks) {
+                val videoId = track.youtubeVideoIdOrNull() ?: continue
+                libraryVideoIds.putIfAbsent(
+                    HistoryMerge.statsKey(track.name, track.artist),
+                    videoId,
+                )
+                libraryVideoIds.putIfAbsent(
+                    HistoryMerge.normalisedKey(track.name, track.artist),
+                    videoId,
+                )
+            }
+        }
+
+        val merged = HistoryMerge.merge(local, server, libraryVideoIds)
+        val localByKey = local.associateBy { it.trackKey }
+        val changed = merged.filter { row -> localByKey[row.trackKey] != row }
+        songPlayStatsRepository.restoreMerged(changed.map { it.toEntity() })
+    }
+
+    private fun SongPlayStatsEntity.toLocalStat(): HistoryMerge.LocalStat =
+        HistoryMerge.LocalStat(
+            trackKey = trackKey,
+            title = title,
+            artist = artist,
+            videoId = videoId,
+            artworkUrl = artworkUrl,
+            playCount = playCount,
+            totalPlayTimeMs = totalPlayTimeMs,
+            skipCount = skipCount,
+            lastPlayedAtMillis = lastPlayedAtMillis,
+        )
+
+    private fun HistoryMerge.LocalStat.toEntity(): SongPlayStatsEntity =
+        SongPlayStatsEntity(
+            trackKey = trackKey,
+            title = title,
+            artist = artist,
+            videoId = videoId,
+            artworkUrl = artworkUrl,
+            totalPlayTimeMs = totalPlayTimeMs,
+            playCount = playCount,
+            skipCount = skipCount,
+            lastPlayedAtMillis = lastPlayedAtMillis,
+        )
 
     /**
      * Merges the pulled library into Room. Local data always wins
