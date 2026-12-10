@@ -240,7 +240,6 @@ class SettingsClearAllDataTest {
             "podcast-progress",
             "playlists",
             "spotify",
-            "youtube",
             "session",
         ).inOrder()
         assertThat(completed).isEqualTo(1)
@@ -298,7 +297,6 @@ class SettingsClearAllDataTest {
             "podcast-progress",
             "playlists",
             "spotify",
-            "youtube",
             "session",
         ).inOrder()
         assertThat(completed).isEqualTo(1)
