@@ -1,5 +1,11 @@
 # Changelog
 
+## Tunvio [1.19.1] - 2026-12-10
+
+### Changed
+
+- New app logo: the website's gothic T artwork replaces the eyes-and-play mark everywhere — launcher icon (including monochrome/themed and legacy sizes), splash, notification icon, login/startup/settings screens, widget and share cards.
+
 All notable changes to KatMusic are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
