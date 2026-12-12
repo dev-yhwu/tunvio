@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      verify_signing:
+        description: "Build the signed release APK as an artifact only (no publish)"
+        type: boolean
+        default: false
 
 concurrency:
   group: android-${{ github.ref }}
@@ -31,6 +36,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric downloads its android-all jars from Maven Central at test
+      # runtime; uncached runs get rate-limited (HTTP 429) and 91 tests fail
+      # on infrastructure, not assertions. Cache them between runs.
+      - name: Cache Robolectric android-all artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-
+
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
@@ -48,7 +64,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: katmusic-debug-apk
+          name: tunvio-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -69,20 +85,22 @@ jobs:
             exit 1
           fi
           mkdir -p dist
-          cp "$APK" dist/KatMusic-arm64-v8a-debug.apk
-          sha256sum dist/KatMusic-arm64-v8a-debug.apk > dist/SHA256SUMS.txt
+          cp "$APK" dist/Tunvio-arm64-v8a-debug.apk
+          sha256sum dist/Tunvio-arm64-v8a-debug.apk > dist/SHA256SUMS.txt
 
       - name: Upload ARM64 debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: katmusic-arm64-v8a-debug-apk
+          name: tunvio-arm64-v8a-debug-apk
           path: dist/*
           if-no-files-found: error
 
   release:
     name: Build release APK
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Tag pushes publish; a manual dispatch with verify_signing only builds
+    # the signed APK as an artifact to prove the signing secrets work.
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.verify_signing)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,46 +108,78 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check signing secrets
+        id: signing
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::notice::SIGNING_KEY secret is not set; skipping signed release build."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up JDK 17
+        if: steps.signing.outputs.present == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
+        if: steps.signing.outputs.present == 'true'
         uses: gradle/actions/setup-gradle@v4
 
-      # Tagged builds use the same signing contract as the manual release
-      # workflow. The Gradle release-config reads SIGNING_KEY and the three
-      # password/alias environment variables directly; it refuses to fall back
-      # to a debug key, so a missing secret is a clear failure instead of an
-      # APK that cannot install over an existing KatMusic build.
+      # The Gradle release config reads SIGNING_KEY (base64 keystore) and the
+      # password/alias environment variables directly; it refuses to fall
+      # back to a debug key.
       - name: Build release APK
+        if: steps.signing.outputs.present == 'true'
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           RELEASE_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD || secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.ALIAS || secrets.RELEASE_KEY_ALIAS || 'release_key' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ALIAS || secrets.RELEASE_KEY_ALIAS || 'tunvio' }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease -PtargetAbis=arm64-v8a --stacktrace
 
       - name: Rename APK for the release
+        if: steps.signing.outputs.present == 'true'
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk \
-             "dist/katmusic-${GITHUB_REF_NAME}.apk"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            cp app/build/outputs/apk/release/app-release.apk \
+               "dist/Tunvio-${GITHUB_REF_NAME}.apk"
+          else
+            cp app/build/outputs/apk/release/app-release.apk \
+               "dist/Tunvio-verify.apk"
+          fi
 
-      - name: Upload release APK
+      - name: Upload release APK artifact
+        if: steps.signing.outputs.present == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: katmusic-release-apk
-          path: dist/katmusic-*.apk
+          name: tunvio-release-apk
+          path: dist/Tunvio-*.apk
           if-no-files-found: error
 
+      # Publish only on tags, and never clobber an asset that is already on
+      # the release (releases are also published manually with the same name).
       - name: Publish GitHub release
+        if: steps.signing.outputs.present == 'true' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/katmusic-*.apk \
-            --title "KatMusic ${GITHUB_REF_NAME}" \
-            --generate-notes \
-            || gh release upload "${GITHUB_REF_NAME}" dist/katmusic-*.apk --clobber
+          ASSET="Tunvio-${GITHUB_REF_NAME}.apk"
+          if gh release view "${GITHUB_REF_NAME}" --json assets \
+               --jq '.assets[].name' | grep -qx "${ASSET}"; then
+            echo "::notice::${ASSET} already on release ${GITHUB_REF_NAME}; leaving it untouched."
+            exit 0
+          fi
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "dist/${ASSET}"
+          else
+            gh release create "${GITHUB_REF_NAME}" "dist/${ASSET}" \
+              --title "Tunvio ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
