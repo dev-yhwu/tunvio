@@ -52,6 +52,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     lateinit var appRouteNavigator: dagger.Lazy<app.tunvio.ui.navigation.AppRouteNavigator>
 
     @Inject
+    lateinit var sharedPlaylistImportRequests: dagger.Lazy<app.tunvio.data.backend.SharedPlaylistImportRequests>
+
+    @Inject
     lateinit var settingsPreferences: app.tunvio.data.local.SettingsPreferences
 
     @Inject
@@ -117,6 +120,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 .onFailure { android.util.Log.e(STARTUP_TAG, "Auth callback ignored during startup", it) }
             handlePlaybackIntent(intent)
             handleNavigationIntent(intent)
+            handleSharedPlaylistIntent(intent)
         }
         runCatching {
             splashScreen?.setOnExitAnimationListener { provider ->
@@ -337,12 +341,34 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
     }
 
+    /**
+     * A Tunvio shared-playlist link (https://tunvio-backend.vercel.app/p/<token>)
+     * opened with the app: park the token for the Library import dialog
+     * and route to the main shell (MainShell switches to the Library
+     * tab while a token is pending). Token extraction only ever
+     * accepts our backend host, and everything is runCatching-wrapped,
+     * so a malformed intent is simply ignored. The pending route is
+     * held by the nav host through Splash/Login, so a cold start into
+     * onboarding still lands in the import dialog afterwards.
+     */
+    private fun handleSharedPlaylistIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        runCatching {
+            val token = app.tunvio.data.backend.PlaylistShareLink.tokenFrom(uri.toString())
+                ?: return
+            sharedPlaylistImportRequests.get().offer(token)
+            appRouteNavigator.get().navigateTo(Screen.MainShell.route)
+        }.onFailure { android.util.Log.w(STARTUP_TAG, "Shared playlist link ignored", it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         runCatching { lastFmAuthCallback.capture(intent) }
         handlePlaybackIntent(intent)
         handleNavigationIntent(intent)
+        handleSharedPlaylistIntent(intent)
     }
 
     private fun checkAndRequestAudioPermission() {

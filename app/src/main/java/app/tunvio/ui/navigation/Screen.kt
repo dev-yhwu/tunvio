@@ -27,6 +27,8 @@ sealed class Screen(val route: String) {
     data object Search : Screen("search")
     data object Settings : Screen("settings")
     data object ListenTogether : Screen("listen_together")
+    data object AutoPicks : Screen("auto_picks")
+    data object Wrapped : Screen("wrapped")
     data object Friends : Screen("friends")
     data object Downloads : Screen("downloads")
     data object Stats : Screen("stats")

@@ -163,9 +163,15 @@ import javax.inject.Inject
 class MainShellViewModel @Inject constructor(
     val appUpdateManager: app.tunvio.data.update.AppUpdateManager,
     val settingsPreferences: app.tunvio.data.local.SettingsPreferences,
+    sharedPlaylistImportRequests: app.tunvio.data.backend.SharedPlaylistImportRequests,
 ) : ViewModel() {
     val updateInfo = appUpdateManager.updateInfo
     val settings = settingsPreferences.settings
+
+    /** A shared-playlist deep link waiting for the Library import
+     *  dialog; while non-null the shell shows the Library tab. The
+     *  Library screen consumes it — the shell only switches tabs. */
+    val pendingSharedImportToken = sharedPlaylistImportRequests.pendingToken
 
     fun dismissUpdate(version: String) {
         appUpdateManager.dismissUpdate(version)
@@ -234,6 +240,8 @@ fun MainShell(
     onOpenPodcasts: () -> Unit = {},
     onOpenPodcastShow: (String) -> Unit = {},
     onOpenListenTogether: () -> Unit = {},
+    onOpenAutoPicks: () -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenSearchResultArtist: (String, String?) -> Unit = { _, _ -> },
     onOpenSearchResultAlbum: (String, String, String?) -> Unit = { _, _, _ -> },
@@ -260,6 +268,19 @@ fun MainShell(
     LaunchedEffect(pagerState.settledPage) {
         if (selectedTabIndex != pagerState.settledPage) {
             selectedTabIndex = pagerState.settledPage
+        }
+    }
+    // Shared-playlist deep link: land on the Library tab, where the
+    // import dialog opens prefilled (PlaylistScreen consumes the token).
+    val pendingSharedImportToken by mainShellViewModel.pendingSharedImportToken
+        .collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSharedImportToken) {
+        if (pendingSharedImportToken != null) {
+            val libraryIndex = tabs.indexOf(MainTab.LIBRARY)
+            if (selectedTabIndex != libraryIndex) selectedTabIndex = libraryIndex
+            if (pagerState.currentPage != libraryIndex) {
+                pagerState.animateScrollToPage(libraryIndex)
+            }
         }
     }
     val settings by mainShellViewModel.settings.collectAsStateWithLifecycle(initialValue = app.tunvio.data.local.MiscSettings())
@@ -301,6 +322,8 @@ fun MainShell(
                         onOpenNewReleases = onOpenNewReleases,
                         onOpenDownloads = onOpenDownloads,
                         onOpenListenTogether = onOpenListenTogether,
+                        onOpenAutoPicks = onOpenAutoPicks,
+                        onOpenWrapped = onOpenWrapped,
                         onOpenPodcasts = onOpenPodcasts,
                         onOpenPodcastShow = onOpenPodcastShow,
                         feedTapEvents = feedTapEvents,
@@ -323,6 +346,8 @@ fun MainShell(
                         onOpenPlaylist = onOpenPlaylist,
                         onOpenGenerator = onOpenGenerator,
                         onOpenDownloads = onOpenDownloads,
+                        onOpenAutoPicks = onOpenAutoPicks,
+                        onOpenWrapped = onOpenWrapped,
                         onOpenStats = {
                             val statsIndex = tabs.indexOf(MainTab.STATS)
                             if (selectedTabIndex != statsIndex) selectedTabIndex = statsIndex

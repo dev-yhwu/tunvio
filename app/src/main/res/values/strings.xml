@@ -610,6 +610,19 @@
     <string name="pd_share_playlist">Share playlist</string>
     <string name="pd_share_preparing">Getting share link…</string>
     <string name="pd_share_failed">Couldn\'t get a share link — check your connection and try again.</string>
+    <string name="pd_share_as_text">Share as text</string>
+    <string name="pl_import_shared_button">Import shared</string>
+    <string name="pl_import_shared_title">Import shared playlist</string>
+    <string name="pl_import_shared_desc">Paste a Tunvio share link or code from a friend. The playlist is copied into your library.</string>
+    <string name="pl_import_shared_label">Share link or code</string>
+    <string name="pl_import_shared_hint">https://tunvio-backend.vercel.app/p/…</string>
+    <string name="pl_import_action">Import</string>
+    <string name="pl_import_busy">Importing…</string>
+    <string name="pl_import_error_invalid">That doesn\'t look like a Tunvio share link or code.</string>
+    <string name="pl_import_error_not_found">That playlist couldn\'t be found — the link may have been removed.</string>
+    <string name="pl_import_error_empty">That shared playlist is empty, so there\'s nothing to import.</string>
+    <string name="pl_import_error_failed">Couldn\'t import that playlist — check your connection and try again.</string>
+    <string name="pl_import_done">Imported ‘%1$s’ · %2$d songs</string>
     <string name="pd_track_count">%1$d tracks</string>
     <string name="pd_tracks_label">Tracks</string>
     <string name="pd_loading">Loading tracks…</string>
@@ -1331,4 +1344,136 @@
     <string name="signal_detail_autoeq">Correction applied by Tunvio (changes the samples, Android mixer still bypassed)</string>
     <string name="signal_verdict_direct_eq">Android mixer bypassed. Tunvio applies your AutoEQ correction, then the samples go straight to the HAL.</string>
     <string name="signal_direct_eq">DIRECT + EQ</string>
+
+    <!-- Auto Picks: personal radio with DJ voice intros -->
+    <string name="auto_picks_title">Auto Picks</string>
+    <string name="auto_picks_subtitle">Your own radio station, hosted live</string>
+    <string name="auto_picks_card_subtitle">Heavy rotation, throwbacks and new finds, with a DJ hosting</string>
+    <string name="auto_picks_start">Start Auto Picks</string>
+    <string name="auto_picks_starting">Tuning your station…</string>
+    <string name="auto_picks_pause">Pause</string>
+    <string name="auto_picks_resume">Resume</string>
+    <string name="auto_picks_switch">Switch it up</string>
+    <string name="auto_picks_end">End session</string>
+    <string name="auto_picks_voice">DJ voice</string>
+    <string name="auto_picks_voice_sub_on">Intros spoken at every segment</string>
+    <string name="auto_picks_voice_sub_off">Intros shown as text only</string>
+    <string name="auto_picks_segment_label">Segment %1$d</string>
+    <string name="auto_picks_up_next">Up next: %1$s</string>
+    <string name="auto_picks_now_playing">Now playing</string>
+    <string name="auto_picks_empty_title">Nothing to host yet</string>
+    <string name="auto_picks_empty_body">Play a few songs first, like the ones you love, and Auto Picks will build your station from them.</string>
+    <string name="auto_picks_idle_body">A radio station built from your listening: heavy rotation, throwbacks, deep dives, your likes and new discoveries, hosted by a DJ voice between segments.</string>
+    <string name="auto_picks_segment_heavy">Heavy Rotation</string>
+    <string name="auto_picks_segment_throwbacks">Throwbacks</string>
+    <string name="auto_picks_segment_deep_dive">Artist Deep Dive</string>
+    <string name="auto_picks_segment_deep_dive_named">%1$s Deep Dive</string>
+    <string name="auto_picks_segment_liked">Liked Mix</string>
+    <string name="auto_picks_segment_discovery">Discovery</string>
+    <string name="auto_picks_segment_popular">Popular Right Now</string>
+    <string name="settings_auto_picks_voice">Auto Picks DJ voice</string>
+    <string name="settings_auto_picks_voice_sub_on">Spoken intros between Auto Picks segments</string>
+    <string name="settings_auto_picks_voice_sub_off">Auto Picks intros shown as text only</string>
+
+    <!-- DJ intro lines: one array per segment type, %1$s is the artist.
+         Kept short so the music is only ducked for a few seconds. -->
+    <string-array name="auto_picks_intro_heavy">
+        <item>You are locked into Auto Picks. Starting with your heavy rotation, the ones you cannot get enough of.</item>
+        <item>Welcome back to Auto Picks. First up, the songs on repeat in your world right now.</item>
+        <item>This is Auto Picks, your station. Kicking off with your most played tracks lately.</item>
+        <item>Back to heavy rotation. These are the ones you keep coming back to.</item>
+    </string-array>
+    <string-array name="auto_picks_intro_throwbacks">
+        <item>Time for some throwbacks. Songs you used to love that have been waiting for a comeback.</item>
+        <item>Digging into the vault now. A few old favourites you have not heard in a while.</item>
+        <item>Throwback segment. Remember these? Your past self had great taste.</item>
+        <item>Let us rewind a little. Classics from your own history, coming up.</item>
+    </string-array>
+    <string-array name="auto_picks_intro_deep_dive">
+        <item>Now a deep dive into %1$s. A few in a row from one of your favourites.</item>
+        <item>Spotlight time. We are staying with %1$s for the next stretch.</item>
+        <item>Artist deep dive: %1$s. Sit back, this one is all theirs.</item>
+        <item>You have been playing a lot of %1$s, so here is a run of their best.</item>
+    </string-array>
+    <string-array name="auto_picks_intro_liked">
+        <item>Your liked mix now. Straight from the songs you saved.</item>
+        <item>Time for your favourites. Every one of these earned a like from you.</item>
+        <item>Liked mix segment. No skips needed, you picked these yourself.</item>
+        <item>Into your liked songs now. The good stuff, guaranteed.</item>
+    </string-array>
+    <string-array name="auto_picks_intro_discovery">
+        <item>Discovery time. Something new, picked to match your taste.</item>
+        <item>Let us find you a new favourite. Fresh tracks coming up.</item>
+        <item>New music segment. If you like these, the station learns.</item>
+        <item>Time to explore. A few songs you have never heard, in your lane.</item>
+    </string-array>
+    <string-array name="auto_picks_intro_discovery_named">
+        <item>Discovery time. Because you have been into %1$s, here is where to go next.</item>
+        <item>New finds now, in the spirit of %1$s. See what sticks.</item>
+        <item>If %1$s is your thing, these should be too. Fresh tracks coming up.</item>
+        <item>Exploring beyond %1$s now. Something new for your rotation.</item>
+    </string-array>
+    <string-array name="auto_picks_intro_popular">
+        <item>Starting with what is popular right now, while the station learns your taste.</item>
+        <item>Big songs first. The more you listen, the more personal this gets.</item>
+        <item>Here is what everyone is playing. Your station gets personal from here.</item>
+        <item>Popular picks to open the show. Like what you love and it adapts.</item>
+    </string-array>
+
+    <!-- Tunvio Wrapped: listening story from real local stats -->
+    <string name="wrapped_title">Your Wrapped</string>
+    <string name="wrapped_card_subtitle">Your year in music, told as a story</string>
+    <string name="wrapped_opener_kicker">Tunvio Wrapped</string>
+    <string name="wrapped_opener_title">Your year in music</string>
+    <string name="wrapped_opener_subtitle">Everything you\'ve played on Tunvio, wrapped up.</string>
+    <string name="wrapped_tap_hint">Tap to continue</string>
+    <string name="wrapped_minutes_kicker">You listened for</string>
+    <string name="wrapped_minutes_unit">minutes</string>
+    <string name="wrapped_seconds_unit">seconds</string>
+    <string name="wrapped_minutes_sub">%1$s plays across %2$d songs and %3$d artists</string>
+    <string name="wrapped_top_song_kicker">Your top song</string>
+    <string name="wrapped_top_songs_title">Your top songs</string>
+    <string name="wrapped_top_artist_kicker">Your top artist</string>
+    <string name="wrapped_top_artists_title">Your top artists</string>
+    <string name="wrapped_plays_count">%1$d plays</string>
+    <string name="wrapped_play_count_one">1 play</string>
+    <string name="wrapped_artist_detail">%1$d songs · %2$d plays</string>
+    <string name="wrapped_busiest_kicker">Your biggest listening day</string>
+    <string name="wrapped_busiest_sub">%1$s minutes across %2$d plays</string>
+    <string name="wrapped_peak_late_night">Most of it after midnight. The night shift.</string>
+    <string name="wrapped_peak_early_morning">Most of it early in the morning, before the day starts.</string>
+    <string name="wrapped_peak_morning">Most of it in the morning.</string>
+    <string name="wrapped_peak_afternoon">Most of it in the afternoon.</string>
+    <string name="wrapped_peak_evening">Most of it in the evening.</string>
+    <string name="wrapped_peak_night">Most of it late at night.</string>
+    <string name="wrapped_archetype_kicker">Your listening personality</string>
+    <string name="wrapped_archetype_night_owl">Night Owl</string>
+    <string name="wrapped_archetype_night_owl_desc">Your best listening happens when everyone else is asleep.</string>
+    <string name="wrapped_archetype_early_bird">Early Bird</string>
+    <string name="wrapped_archetype_early_bird_desc">You start the day with music before most people are awake.</string>
+    <string name="wrapped_archetype_repeat_offender">Repeat Offender</string>
+    <string name="wrapped_archetype_repeat_offender_desc">When a song hits, you do not let it go. Again. And again.</string>
+    <string name="wrapped_archetype_loyalist">Loyalist</string>
+    <string name="wrapped_archetype_loyalist_desc">One artist runs your year, and you would not have it any other way.</string>
+    <string name="wrapped_archetype_explorer">Explorer</string>
+    <string name="wrapped_archetype_explorer_desc">Always hunting the next sound. Your library never sits still.</string>
+    <string name="wrapped_archetype_restless_skipper">Restless Skipper</string>
+    <string name="wrapped_archetype_restless_skipper_desc">You know in five seconds. If it is not the one, it is gone.</string>
+    <string name="wrapped_archetype_all_rounder">All-Rounder</string>
+    <string name="wrapped_archetype_all_rounder_desc">A bit of everything, in balance. Hard to pin down, easy to enjoy.</string>
+    <string name="wrapped_repeat_line">%1$d%% of your plays were replays of songs you already loved</string>
+    <string name="wrapped_skip_line">You skipped %1$d%% of the songs you started</string>
+    <string name="wrapped_starting_title">Your story is just starting</string>
+    <string name="wrapped_starting_body">Play a few more songs and your Wrapped fills up with your top tracks, top artists and listening habits.</string>
+    <string name="wrapped_summary_minutes">Minutes listened</string>
+    <string name="wrapped_summary_top_song">Top song</string>
+    <string name="wrapped_summary_top_artist">Top artist</string>
+    <string name="wrapped_summary_personality">Personality</string>
+    <string name="wrapped_summary_songs">Songs</string>
+    <string name="wrapped_summary_artists">Artists</string>
+    <string name="wrapped_summary_liked">Liked songs</string>
+    <string name="wrapped_share">Share your Wrapped</string>
+    <string name="wrapped_replay">Replay</string>
+    <string name="wrapped_close">Close</string>
+    <string name="wrapped_loading">Wrapping your year…</string>
 </resources>

@@ -113,6 +113,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Waves
 import app.tunvio.data.local.LyricsProvider
@@ -1979,22 +1980,39 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionLabel(stringResource(R.string.settings_section_content))
-                                SettingsGroup(rowCount = 1) { _, position ->
-                                    SettingsToggleCard(
-                                        icon = Icons.Filled.Mic,
-                                        iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
-                                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        title = stringResource(R.string.settings_podcasts),
-                                        subtitle = if (misc.podcastsEnabled) {
-                                            stringResource(R.string.settings_podcasts_sub_on)
-                                        } else {
-                                            stringResource(R.string.settings_podcasts_sub_off)
-                                        },
-                                        checked = misc.podcastsEnabled,
-                                        onCheckedChange = viewModel::setPodcastsEnabled,
-                                        position = position,
-                                        isHighlighted = (highlightedSettingId == "library.podcasts"),
-                                    )
+                                SettingsGroup(rowCount = 2) { index, position ->
+                                    when (index) {
+                                        0 -> SettingsToggleCard(
+                                            icon = Icons.Filled.Mic,
+                                            iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            title = stringResource(R.string.settings_podcasts),
+                                            subtitle = if (misc.podcastsEnabled) {
+                                                stringResource(R.string.settings_podcasts_sub_on)
+                                            } else {
+                                                stringResource(R.string.settings_podcasts_sub_off)
+                                            },
+                                            checked = misc.podcastsEnabled,
+                                            onCheckedChange = viewModel::setPodcastsEnabled,
+                                            position = position,
+                                            isHighlighted = (highlightedSettingId == "library.podcasts"),
+                                        )
+                                        else -> SettingsToggleCard(
+                                            icon = Icons.Filled.RecordVoiceOver,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(R.string.settings_auto_picks_voice),
+                                            subtitle = if (misc.autoPicksVoiceEnabled) {
+                                                stringResource(R.string.settings_auto_picks_voice_sub_on)
+                                            } else {
+                                                stringResource(R.string.settings_auto_picks_voice_sub_off)
+                                            },
+                                            checked = misc.autoPicksVoiceEnabled,
+                                            onCheckedChange = viewModel::setAutoPicksVoiceEnabled,
+                                            position = position,
+                                            isHighlighted = (highlightedSettingId == "library.auto_picks_voice"),
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -1013,7 +1013,10 @@ class StreamApi @Inject constructor(
             executeBrowse(config)
         } catch (e: InnerTubeHttpException) {
             if (e.responseCode == 400 || e.responseCode == 403) {
-                webConfig = null
+                // Never null the shared config before the fresh fetch
+                // succeeds (the v1.18 post() fix): a failed fetch would
+                // leave every later resolve visitorless and self-feed
+                // LOGIN_REQUIRED/403 failures. Replace only on success.
                 val fresh = fetchFreshVisitorData()
                 if (!fresh.isNullOrBlank()) {
                     config = WebConfig(FALLBACK_WEB_KEY, FALLBACK_WEB_VERSION, fresh)
@@ -1024,7 +1027,6 @@ class StreamApi @Inject constructor(
         }
         val contents = root.obj("contents")
         if (contents == null || contents.isEmpty()) {
-            webConfig = null
             val fresh = fetchFreshVisitorData()
             if (!fresh.isNullOrBlank()) {
                 config = WebConfig(FALLBACK_WEB_KEY, FALLBACK_WEB_VERSION, fresh)
@@ -1198,7 +1200,6 @@ class StreamApi @Inject constructor(
             filtered
         }
         if (results.isEmpty()) {
-            webConfig = null
             val freshVisitor = fetchFreshVisitorData()
             if (!freshVisitor.isNullOrBlank()) {
                 config = WebConfig(FALLBACK_WEB_KEY, FALLBACK_WEB_VERSION, freshVisitor)

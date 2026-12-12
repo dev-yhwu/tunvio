@@ -7,6 +7,7 @@ import app.tunvio.data.local.db.AppDatabase
 import app.tunvio.data.local.db.ArtworkCacheDao
 import app.tunvio.data.local.db.SavedPlaylistDao
 import app.tunvio.data.local.db.RecommendationExclusionDao
+import app.tunvio.data.local.db.PlayEventDao
 import app.tunvio.data.local.db.RelatedGraphDao
 import app.tunvio.data.podcast.PodcastProgressDao
 import dagger.Module
@@ -314,6 +315,30 @@ object DatabaseModule {
         }
     }
 
+    private val migration15To16 = object : Migration(15, 16) {
+        // Timestamped per-play history for Tunvio Wrapped (busiest day /
+        // time-of-day). Starts empty — Wrapped hides those slides until
+        // enough real events exist rather than guessing from aggregates.
+        override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+            database.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `play_events` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `trackKey` TEXT NOT NULL,
+                    `title` TEXT NOT NULL DEFAULT '',
+                    `artist` TEXT NOT NULL DEFAULT '',
+                    `listenedMs` INTEGER NOT NULL DEFAULT 0,
+                    `completed` INTEGER NOT NULL DEFAULT 0,
+                    `playedAtMillis` INTEGER NOT NULL DEFAULT 0
+                )
+                """.trimIndent(),
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_play_events_playedAtMillis` ON `play_events` (`playedAtMillis`)",
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
@@ -335,6 +360,7 @@ object DatabaseModule {
                 migration12To13,
                 migration13To14,
                 migration14To15,
+                migration15To16,
             )
             .build()
 
@@ -370,4 +396,10 @@ object DatabaseModule {
     @Singleton
     fun providePodcastProgressDao(database: AppDatabase): PodcastProgressDao =
         database.podcastProgressDao()
+
+    @Provides
+    @Singleton
+    fun providePlayEventDao(database: AppDatabase): PlayEventDao =
+        database.playEventDao()
 }
+

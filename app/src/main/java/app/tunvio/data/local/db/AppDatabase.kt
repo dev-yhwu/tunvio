@@ -15,8 +15,9 @@ import app.tunvio.data.podcast.PodcastProgressEntity
         SongPlayStatsEntity::class,
         RelatedGraphEdgeEntity::class,
         PodcastProgressEntity::class,
+        PlayEventEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun songPlayStatsDao(): SongPlayStatsDao
     abstract fun relatedGraphDao(): RelatedGraphDao
     abstract fun podcastProgressDao(): PodcastProgressDao
+    abstract fun playEventDao(): PlayEventDao
 
     /** Clears all retained listening-derived and metadata cache rows. Download
      * records are deliberately excluded: TrackDownloadManager must delete
@@ -34,6 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
     @Transaction
     open suspend fun clearListeningHistoryAndCaches() {
         songPlayStatsDao().clearAll()
+        playEventDao().clearAll()
         artworkCacheDao().clearAll()
         relatedGraphDao().clearAll()
     }

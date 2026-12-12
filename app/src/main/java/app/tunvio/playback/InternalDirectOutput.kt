@@ -17,6 +17,8 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.audio.AudioSink
 import dagger.hilt.android.qualifiers.ApplicationContext
+import app.tunvio.diagnostics.AppLog
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +124,15 @@ class InternalDirectOutput @Inject constructor(
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Handler: probe/refresh failures degrade to the normal output path,
+    // never crash the process (SupervisorJob alone does not contain an
+    // uncaught launch exception).
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            CoroutineExceptionHandler { _, error ->
+                AppLog.e("InternalDirectOutput", "Suppressed direct-output failure", error)
+            },
+    )
     private val openLock = Any()
 
     @Volatile private var wanted = false

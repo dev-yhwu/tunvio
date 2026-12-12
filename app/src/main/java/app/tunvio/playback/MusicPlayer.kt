@@ -476,6 +476,11 @@ class MusicPlayer @Inject constructor(
      *  state-reported playing window; a stuck BUFFERING window publishes
      *  isPlaying=false). See [PrepareStallWatchdog]. */
     private val prepareStallWatchdog = PrepareStallWatchdog()
+    /** Mid-track buffering-stall safety net: BUFFERING past the start with
+     *  position AND buffer frozen — the shape neither the prepare watchdog
+     *  (position 0 only) nor the render watchdog (resets while the loader
+     *  reports isLoading) can see. See [BufferingStallWatchdog]. */
+    private val bufferingStallWatchdog = BufferingStallWatchdog()
     /** Tail-pin watchdog cursor: window key + when the tail park began
      *  (0 = not parked). A track change always starts a fresh grace. */
     private var tailPinnedKey: String? = null
@@ -1347,7 +1352,7 @@ class MusicPlayer @Inject constructor(
             val httpStatus = error.httpStatusCodeOrNull()
 
             if (isGenuineLocal) {
-                _state.update { it.copy(error = error.message ?: "Local file playback error (${error.errorCodeName})", isPlaying = false, isBuffering = false) }
+                _state.update { it.copy(error = humanPlaybackError(error), isPlaying = false, isBuffering = false) }
                 scheduleUnavailableMediaSkip(failedIndex, failedMediaId, failure = error, allowAutoSkip = !playedAudibly)
                 return
             }
@@ -1489,7 +1494,7 @@ class MusicPlayer @Inject constructor(
                             )
                             return@withContext
                         }
-                        _state.update { it.copy(error = error.message ?: "Playback error (${error.errorCodeName})", isBuffering = false) }
+                        _state.update { it.copy(error = humanPlaybackError(error), isBuffering = false) }
                         scheduleUnavailableMediaSkip(
                             failedIndex = failedIndex,
                             failedMediaId = failedMediaId,
@@ -1526,7 +1531,7 @@ class MusicPlayer @Inject constructor(
                 )
                 return
             }
-            _state.update { it.copy(error = error.message ?: "Playback error (${error.errorCodeName})", isBuffering = false) }
+            _state.update { it.copy(error = humanPlaybackError(error), isBuffering = false) }
             scheduleUnavailableMediaSkip(failedIndex, failedMediaId, failure = error, allowAutoSkip = shouldAutoSkipForPlaybackError(error, playedAudibly, confirmedUnplayable))
         }
     }
@@ -2333,6 +2338,7 @@ class MusicPlayer @Inject constructor(
                     val tickerNow = SystemClock.elapsedRealtime()
                     updateRenderStallWatchdog(tickerNow)
                     updatePrepareStallWatchdog(tickerNow)
+                    updateBufferingStallWatchdog(tickerNow)
                     val healthPlaying = player.isPlaying || _state.value.isPlaying
                     if (healthPlaying && tickerNow - lastSignalPathMs >= SIGNAL_PATH_TICK_MS) {
                         lastSignalPathMs = tickerNow
@@ -2352,10 +2358,16 @@ class MusicPlayer @Inject constructor(
                         updateSignalPath()
                     }
 
-                    if (isOverlapMixActive) {
-                        return@launch
-                    }
-
+                    // During an overlap mix the decks own position/state
+                    // publishing, so the publish block below is skipped —
+                    // but it must be SKIPPED, not returned from: this
+                    // return@launch used to exit the ticker coroutine
+                    // itself, so the first automix overlap permanently
+                    // killed the progress clock and every watchdog above
+                    // (render, prepare, tail-pin, end-of-track) for the
+                    // rest of the process. The app then sat "stuck" on
+                    // whatever shape came next, with no recovery at all.
+                    if (!isOverlapMixActive) {
                     val previous = _state.value
                     val unchanged = !_state.value.isPlaying &&
                         previous.positionMs == pos &&
@@ -2396,6 +2408,7 @@ class MusicPlayer @Inject constructor(
                             // avoids touching ExoPlayer.
                             cadenceMs = if (_state.value.isPlaying) 60L else 500L
                             }
+                    }
                         }
                     }
                 } catch (cancellation: kotlinx.coroutines.CancellationException) {
@@ -2884,9 +2897,7 @@ class MusicPlayer @Inject constructor(
                                 it.copy(
                                     isPlaying = false,
                                     isBuffering = false,
-                                    error = if (isOffline) "Track not available offline"
-                                    else error.message?.takeIf(String::isNotBlank)
-                                        ?: "Couldn't load this track. Tap play to retry.",
+                                    error = humanPlaybackError(error, offline = isOffline),
                                 )
                             }
                             return@withContext
@@ -2917,11 +2928,7 @@ class MusicPlayer @Inject constructor(
                             )
                         } else {
                             val isOffline = isNetworkException(error)
-                            val userMessage = if (isOffline) {
-                                "Track not available offline"
-                            } else {
-                                error.message ?: "Unable to resolve audio"
-                            }
+                            val userMessage = humanPlaybackError(error, offline = isOffline)
                             _state.update {
                                 it.copy(
                                     isPlaying = false,
@@ -5578,7 +5585,7 @@ class MusicPlayer @Inject constructor(
                             it.copy(
                                 isPlaying = false,
                                 isBuffering = false,
-                                error = error.message ?: "Unable to resolve audio",
+                                error = humanPlaybackError(error),
                             )
                         }
                         scheduleUnavailableMediaSkip(index, expectedMediaId, generation, error, allowAutoSkip = true)
@@ -5856,6 +5863,16 @@ class MusicPlayer @Inject constructor(
             return@onMain
         }
         cancelCrossfade()
+        // Removing the only queued track: refresh() deliberately keeps the
+        // logical queue while the timeline is briefly empty during a
+        // resolve, so an emptied-by-removal timeline would never
+        // republish — the UI would sit "playing" a song that no longer
+        // exists, its wall-clock position advancing forever. Stop cleanly
+        // instead, exactly as the casting branch above does.
+        if (player.mediaItemCount == 1 && index == 0) {
+            stopAndClear()
+            return@onMain
+        }
         if (index in 0 until player.mediaItemCount) player.removeMediaItem(index)
     }
     fun moveQueueItem(fromIndex: Int, toIndex: Int) = onMain {
@@ -6899,6 +6916,9 @@ class MusicPlayer @Inject constructor(
             !player.isPlaying &&
             player.currentPosition <= 0L
         val key = if (eligible) "$mediaId|$index" else null
+        // eligible already requires a media id; this only narrows the type
+        // for the Fail branch's skip call.
+        if (mediaId == null) return
         when (prepareStallWatchdog.onTick(nowMs, key, stalled)) {
             PrepareStallAction.Wait -> Unit
             PrepareStallAction.Recover -> {
@@ -6906,6 +6926,11 @@ class MusicPlayer @Inject constructor(
                     "MusicPlayer",
                     "Prepare stall '${snapshot.current?.title}': state=$playbackState " +
                         "buffered=${player.bufferedPosition}ms loading=${player.isLoading} — re-resolving in place",
+                )
+                PlaybackDiagnostics.event(
+                    "Watchdog",
+                    "stage=prepare-stall-recover state=$playbackState " +
+                        "buffered=${player.bufferedPosition}ms mediaId=$mediaId",
                 )
                 resolveAndPlayQueueItem(index)
             }
@@ -6915,23 +6940,128 @@ class MusicPlayer @Inject constructor(
                     "Prepare stall unrecovered '${snapshot.current?.title}': state=$playbackState " +
                         "buffered=${player.bufferedPosition}ms loading=${player.isLoading}",
                 )
+                // The state/buffered detail belongs in diagnostics, not on
+                // the one-line error banner: the journal is what a shared
+                // diagnostics file reads back.
+                PlaybackDiagnostics.event(
+                    "Watchdog",
+                    "stage=prepare-stall-fail state=$playbackState " +
+                        "buffered=${player.bufferedPosition}ms mediaId=$mediaId",
+                )
                 runCatching { player.pause() }
-                val stateLabel = when (playbackState) {
-                    Player.STATE_IDLE -> "IDLE"
-                    Player.STATE_BUFFERING -> "BUFFERING"
-                    Player.STATE_READY -> "READY"
-                    Player.STATE_ENDED -> "ENDED"
-                    else -> "UNKNOWN($playbackState)"
-                }
-                _state.update {
-                    it.copy(
-                        isPlaying = false,
-                        isBuffering = false,
-                        error = "Couldn't start this song — no audio arrived on this device " +
-                            "(state=$stateLabel, buffered ${player.bufferedPosition}ms). Tap to retry.",
+                if (!hasNetworkConnection()) {
+                    // No network: skipping would just wedge on every next
+                    // track the same way. Hold paused with the real reason;
+                    // tap-to-retry re-runs the full play path.
+                    _state.update {
+                        it.copy(isPlaying = false, isBuffering = false, error = "No connection")
+                    }
+                } else {
+                    // One in-place re-resolve already failed: this window is
+                    // proven dead, so advance like any other dead track
+                    // instead of parking on an error the user must dismiss
+                    // song by song. The unavailable set bounds the chain —
+                    // each skipped track is marked and never revisited, and
+                    // a successful start clears the counts — so a bad
+                    // stretch cannot skip-loop the queue.
+                    unavailableAttemptCounts[mediaId] = MIN_UNAVAILABLE_ATTEMPTS_BEFORE_SKIP
+                    showPlaybackToast("Couldn't start this song")
+                    scheduleUnavailableMediaSkip(
+                        failedIndex = index,
+                        failedMediaId = mediaId,
+                        failure = java.io.IOException("Prepare stall: no audio arrived"),
+                        allowAutoSkip = true,
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Mid-track buffering-stall safety net (see [BufferingStallWatchdog]):
+     * a song that already played drops into BUFFERING with position and
+     * buffer both frozen — a hung loader the load-retry policy would take
+     * ~2 minutes to surface as an error. Recovery is the existing
+     * keep-alive loop, which re-resolves in place at the same position and
+     * is bounded (attempts, then an honest skip). If the original loader
+     * recovers first, the loop sees playback resume and stands down.
+     * Local files and podcast episodes are excluded: their bytes are not
+     * re-resolvable through the stream pipeline, and their failures
+     * already surface as player errors.
+     */
+    @MainThread
+    private fun updateBufferingStallWatchdog(nowMs: Long) {
+        // The keep-alive loop owns the window while it runs; skipping the
+        // tick (rather than ticking not-stalled) keeps the latch intact so
+        // the same wedge cannot re-trigger recovery when the loop ends.
+        if (playbackRecoveryJob?.isActive == true) return
+        val snapshot = _state.value
+        val index = player.currentMediaItemIndex
+        val mediaId = player.currentMediaItem?.mediaId
+        val track = snapshot.current
+        val positionMs = runCatching { player.currentPosition }.getOrDefault(0L)
+        val durationMs = player.duration
+        val eligible = !isCasting &&
+            playerDelegate.isInitialized() &&
+            player.mediaItemCount > 0 &&
+            index in 0 until player.mediaItemCount &&
+            mediaId != null &&
+            track != null &&
+            player.playWhenReady &&
+            snapshot.error == null &&
+            playRequest?.isActive != true &&
+            unavailableSkipJob?.isActive != true &&
+            outgoingPlayer == null &&
+            !isOverlapMixActive &&
+            isCurrentMediaMatch(player, track) &&
+            !track.isLocalTrack() &&
+            track.mediaType != MediaType.PODCAST_EPISODE &&
+            // The tail-pin / end-of-track watchdogs own the last stretch.
+            (durationMs <= 0L || positionMs < durationMs - END_OF_TRACK_STALL_THRESHOLD_MS)
+        val stalled = eligible &&
+            player.playbackState == Player.STATE_BUFFERING &&
+            !player.isPlaying &&
+            positionMs > MIN_AUDIBLE_PLAYBACK_MS
+        val key = if (eligible) "$mediaId|$index" else null
+        val action = bufferingStallWatchdog.onTick(
+            nowMs = nowMs,
+            key = key,
+            stalled = stalled,
+            positionMs = positionMs,
+            bufferedMs = runCatching { player.bufferedPosition }.getOrDefault(0L),
+        )
+        if (action != BufferingStallAction.Recover || mediaId == null || track == null) return
+        android.util.Log.w(
+            "MusicPlayer",
+            "Buffering stall '${track.title}' at ${positionMs}ms " +
+                "(buffered=${player.bufferedPosition}ms) — re-resolving in place",
+        )
+        PlaybackDiagnostics.event(
+            "Watchdog",
+            "stage=buffering-stall-recover pos=${positionMs}ms " +
+                "buffered=${player.bufferedPosition}ms mediaId=$mediaId",
+        )
+        startPlaybackRecoveryLoop(
+            failedIndex = index,
+            failedMediaId = mediaId,
+            track = track,
+            videoId = track.videoId,
+            generation = playRequestGeneration.get(),
+            resumePositionMs = positionMs,
+            failedLosslessStream = false,
+            rejectedUrl = null,
+            preferredCodec = snapshot.audioCodec,
+        )
+    }
+
+    /** Short plain message for an automatic action the user did not tap
+     *  (a watchdog skip): the error banner would be cleared by the next
+     *  track starting, so a toast is the surface that survives it. */
+    @MainThread
+    private fun showPlaybackToast(message: String) {
+        runCatching {
+            android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_SHORT)
+                .show()
         }
     }
 
@@ -7230,8 +7360,7 @@ class MusicPlayer @Inject constructor(
                 it.copy(
                     isPlaying = false,
                     isBuffering = false,
-                    error = failure.message?.takeIf(String::isNotBlank)
-                        ?: "Couldn't load this track. Tap play to retry.",
+                    error = humanPlaybackError(failure),
                 )
             }
             return

@@ -138,6 +138,63 @@ object BackendPayloads {
         return tracks
     }
 
+    /**
+     * One shared playlist as GET /p/<token>.json serves it (v1.20.0):
+     * `{ "name", "ownerName", "tracks": [{videoId, title, artist,
+     * durationSec}] }`. Tracks reuse [SyncTrack]; an empty videoId is
+     * the backend's "match me by title/artist" convention.
+     */
+    data class SharedPlaylist(
+        val name: String,
+        val ownerName: String,
+        val tracks: List<SyncTrack>,
+    )
+
+    /** Import cap: a shared playlist longer than this is truncated, so
+     *  a hostile or corrupted payload can't stuff the library (or the
+     *  import's match pass) with unbounded rows. */
+    const val MAX_SHARED_TRACKS = 500
+
+    private val VIDEO_ID_REGEX = Regex("[A-Za-z0-9_-]{11}")
+
+    /**
+     * Decodes a GET /p/<token>.json response. Tolerant like
+     * [parseLibrary]: malformed or metadata-less track entries are
+     * skipped, strings are trimmed and clamped, a videoId that isn't
+     * YouTube-shaped degrades to "" (match-me) instead of being
+     * trusted, and the track list caps at [MAX_SHARED_TRACKS].
+     * Returns null only when the payload carries neither a name nor a
+     * track list — i.e. it isn't a shared playlist at all.
+     */
+    fun parseSharedPlaylist(json: JSONObject): SharedPlaylist? {
+        val name = json.optString("name").trim().take(200)
+        val array = json.optJSONArray("tracks")
+        if (name.isBlank() && array == null) return null
+        val tracks = mutableListOf<SyncTrack>()
+        if (array != null) {
+            for (i in 0 until array.length()) {
+                if (tracks.size >= MAX_SHARED_TRACKS) break
+                val item = array.optJSONObject(i) ?: continue
+                val title = item.optString("title").trim().take(200)
+                val artist = item.optString("artist").trim().take(200)
+                if (title.isBlank() && artist.isBlank()) continue
+                val videoId = item.optString("videoId").trim()
+                    .takeIf { VIDEO_ID_REGEX.matches(it) } ?: ""
+                val durationSec = if (item.has("durationSec")) {
+                    item.optInt("durationSec").takeIf { it in 1..86_400 }
+                } else {
+                    null
+                }
+                tracks.add(SyncTrack(videoId, title, artist, durationSec))
+            }
+        }
+        return SharedPlaylist(
+            name = name,
+            ownerName = json.optString("ownerName").trim().take(100),
+            tracks = tracks,
+        )
+    }
+
     /** ISO-8601 → epoch millis; 0 when the value is absent or unreadable. */
     private fun parseIsoToMillis(value: String): Long {
         val text = value.trim()
@@ -265,6 +322,22 @@ data class LibraryData(
     val likes: List<BackendPayloads.SyncTrack>,
     val playlists: List<BackendPayloads.SyncPlaylist>,
 )
+
+/**
+ * Outcome of fetching a shared playlist (GET /p/<token>.json). Unlike
+ * the fire-and-forget sync calls, the import dialog needs to tell
+ * "that link is dead" apart from "you're offline", so the failure
+ * kinds stay distinct instead of collapsing to null.
+ */
+sealed interface SharedPlaylistResult {
+    data class Success(val playlist: BackendPayloads.SharedPlaylist) : SharedPlaylistResult
+
+    /** The backend answered 404: no playlist behind that token. */
+    data object NotFound : SharedPlaylistResult
+
+    /** Transport failure, rate limit, or an unreadable payload. */
+    data object Failed : SharedPlaylistResult
+}
 
 /**
  * The fork's one line to the Tunvio backend (guest registry + listening
@@ -405,6 +478,28 @@ class TunvioBackendClient @Inject constructor(
         if (raw.statusCode !in 200..299) return null
         val json = raw.json ?: return null
         return BackendPayloads.parseHistory(json)
+    }
+
+    /**
+     * Fetches a shared playlist by token (GET /p/<token>.json) for the
+     * Library import. Public and unauthenticated — a share link works
+     * for guests and signed-out installs alike, and no identity is
+     * sent. The token is shape-checked first and the URL is always
+     * built from [BACKEND_BASE_URL] + token, so a pasted link can
+     * never steer this at another host. Never throws.
+     */
+    suspend fun fetchSharedPlaylist(token: String): SharedPlaylistResult {
+        if (!PlaylistShareLink.isValidToken(token)) return SharedPlaylistResult.NotFound
+        val raw = getRaw(path = "/p/$token.json", token = null)
+            ?: return SharedPlaylistResult.Failed
+        return when {
+            raw.statusCode == 404 -> SharedPlaylistResult.NotFound
+            raw.statusCode in 200..299 -> raw.json
+                ?.let { BackendPayloads.parseSharedPlaylist(it) }
+                ?.let { SharedPlaylistResult.Success(it) }
+                ?: SharedPlaylistResult.Failed
+            else -> SharedPlaylistResult.Failed
+        }
     }
 
     // ------------------------------------------------------------------

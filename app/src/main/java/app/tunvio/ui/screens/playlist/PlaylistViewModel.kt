@@ -32,6 +32,14 @@ import kotlinx.coroutines.flow.stateIn
 enum class ExportFormat { CSV, M3U }
 enum class PlaylistSortMode { DATE_DESC, DATE_ASC, NAME, TRACK_COUNT }
 
+/** Why a shared-playlist import didn't happen; the dialog maps each
+ *  to its string resource, so no raw exception ever reaches the UI. */
+enum class SharedImportError { INVALID_LINK, NOT_FOUND, EMPTY, FAILED }
+
+/** One-shot "import finished" event for the Library screen: toast the
+ *  result and open the new playlist, then consume it. */
+data class ImportedSharedPlaylist(val id: Long, val title: String, val trackCount: Int)
+
 @Immutable
 data class PlaylistUiState(
     val isLoading: Boolean = true,
@@ -49,6 +57,14 @@ data class PlaylistUiState(
     val generatingMessage: String = "",
     val createDialogVisible: Boolean = false,
     val renamePlaylistId: Long? = null,
+    /** Shared-playlist import dialog (paste link/code). [importPrefill]
+     *  is what the field starts with — the deep link's URL when the
+     *  dialog was opened by one, empty for the Library button. */
+    val importDialogVisible: Boolean = false,
+    val importPrefill: String = "",
+    val isImportingShared: Boolean = false,
+    val importError: SharedImportError? = null,
+    val importedSharedPlaylist: ImportedSharedPlaylist? = null,
     val detailPlaylist: SavedPlaylist? = null,
     val isDetailLoading: Boolean = false,
     /** Most-played summary for the Library header card, from the real
@@ -82,6 +98,8 @@ class PlaylistViewModel @Inject constructor(
     private val songPlayStatsRepository: app.tunvio.data.repository.SongPlayStatsRepository,
     private val backendPreferences: app.tunvio.data.backend.BackendPreferences,
     private val librarySyncManager: app.tunvio.data.backend.LibrarySyncManager,
+    private val backendClient: app.tunvio.data.backend.TunvioBackendClient,
+    private val sharedImportRequests: app.tunvio.data.backend.SharedPlaylistImportRequests,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlaylistUiState())
@@ -332,6 +350,119 @@ class PlaylistViewModel @Inject constructor(
                 )
             }
             load()
+        }
+    }
+
+    /**
+     * A shared-playlist deep link waiting to be acted on. Exposed for
+     * the Library screen to collect (not collected here): this
+     * ViewModel also backs the playlist detail screen, and only the
+     * Library instance may consume a link and open the import dialog.
+     */
+    val pendingSharedImportToken: StateFlow<String?> = sharedImportRequests.pendingToken
+
+    /** Library screen only: a deep link arrived — consume it and open
+     *  the import dialog prefilled with its URL for confirmation. */
+    fun consumeSharedImportRequest(token: String) {
+        if (sharedImportRequests.consume() != token) return
+        openImportDialog(
+            prefill = app.tunvio.data.backend.PlaylistShareLink.urlFor(token) ?: token,
+        )
+    }
+
+    fun openImportDialog(prefill: String = "") = _uiState.update {
+        it.copy(importDialogVisible = true, importPrefill = prefill, importError = null)
+    }
+
+    fun dismissImportDialog() {
+        // Mid-import the dialog stays: dismissing would strand the
+        // result (the success path opens the new playlist).
+        if (_uiState.value.isImportingShared) return
+        _uiState.update { it.copy(importDialogVisible = false, importError = null) }
+    }
+
+    fun clearImportError() = _uiState.update { it.copy(importError = null) }
+
+    fun consumeImportedSharedPlaylist() =
+        _uiState.update { it.copy(importedSharedPlaylist = null) }
+
+    /**
+     * Imports a playlist someone shared: extracts the token from the
+     * pasted link/code, fetches it from the backend, and saves it as
+     * a local custom playlist. Tracks with a videoId keep it; tracks
+     * without one are matched by title/artist during the save (the
+     * repository's pinning pass preserves any it can't match, exactly
+     * like the history restore's blank-id rows). A title that already
+     * exists is suffixed by the repository ("Name 2"), and re-importing
+     * the identical playlist returns the existing copy instead of
+     * stacking a duplicate.
+     */
+    fun importSharedPlaylist(input: String) {
+        if (_uiState.value.isImportingShared) return
+        val token = app.tunvio.data.backend.PlaylistShareLink.tokenFrom(input)
+        if (token == null) {
+            _uiState.update { it.copy(importError = SharedImportError.INVALID_LINK) }
+            return
+        }
+        _uiState.update { it.copy(isImportingShared = true, importError = null) }
+        viewModelScope.launch {
+            val error: SharedImportError? = try {
+                when (val result = backendClient.fetchSharedPlaylist(token)) {
+                    is app.tunvio.data.backend.SharedPlaylistResult.Success -> {
+                        val shared = result.playlist
+                        if (shared.tracks.isEmpty()) {
+                            SharedImportError.EMPTY
+                        } else {
+                            val saved = playlistRepository.save(
+                                title = shared.name.ifBlank { "Shared playlist" },
+                                subtitle = if (shared.ownerName.isBlank()) {
+                                    "Shared playlist"
+                                } else {
+                                    "Shared by ${shared.ownerName}"
+                                },
+                                mode = "custom",
+                                tracks = shared.tracks.map { track ->
+                                    GeneratedTrack(
+                                        name = track.title,
+                                        artist = track.artist,
+                                        url = if (track.videoId.isNotBlank()) {
+                                            "https://music.youtube.com/watch?v=${track.videoId}"
+                                        } else {
+                                            ""
+                                        },
+                                    )
+                                },
+                            )
+                            _uiState.update {
+                                it.copy(
+                                    importedSharedPlaylist = ImportedSharedPlaylist(
+                                        id = saved.id,
+                                        title = saved.title,
+                                        trackCount = saved.tracks.size,
+                                    ),
+                                )
+                            }
+                            load()
+                            null
+                        }
+                    }
+                    app.tunvio.data.backend.SharedPlaylistResult.NotFound ->
+                        SharedImportError.NOT_FOUND
+                    app.tunvio.data.backend.SharedPlaylistResult.Failed ->
+                        SharedImportError.FAILED
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                SharedImportError.FAILED
+            }
+            _uiState.update {
+                it.copy(
+                    isImportingShared = false,
+                    importError = error,
+                    importDialogVisible = error != null,
+                )
+            }
         }
     }
 

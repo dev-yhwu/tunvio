@@ -134,6 +134,19 @@ class LikedSongsManager @Inject constructor(
         }
     }
 
+    /**
+     * Every liked track, whichever store currently holds them: the local
+     * Liked Songs playlist, or the local-only record kept while that
+     * playlist is switched off. Read-only snapshot for consumers like
+     * Auto Picks that need the tracks themselves, not just heart state.
+     */
+    suspend fun likedTracks(): List<GeneratedTrack> =
+        if (isLocalSyncEnabled()) {
+            playlistRepository.getLikedSongs()?.tracks.orEmpty()
+        } else {
+            localOnlyTracks
+        }
+
     /** Whether a like is added to this app's own Liked Songs playlist. */
     private suspend fun isLocalSyncEnabled(): Boolean =
         settingsPreferences.likedSongsLocalSync.first()

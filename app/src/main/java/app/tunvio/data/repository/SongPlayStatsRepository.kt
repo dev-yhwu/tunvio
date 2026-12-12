@@ -1,5 +1,7 @@
 package app.tunvio.data.repository
 
+import app.tunvio.data.local.db.PlayEventDao
+import app.tunvio.data.local.db.PlayEventEntity
 import app.tunvio.data.local.db.SongPlayStatsDao
 import app.tunvio.data.local.db.SongPlayStatsEntity
 import javax.inject.Inject
@@ -17,6 +19,7 @@ private fun trackKeyOf(title: String, artist: String) = "${title.trim()}|${artis
 @Singleton
 class SongPlayStatsRepository @Inject constructor(
     private val dao: SongPlayStatsDao,
+    private val playEventDao: PlayEventDao,
 ) {
     suspend fun recordListenedMs(
         title: String,
@@ -45,6 +48,20 @@ class SongPlayStatsRepository @Inject constructor(
                 lastPlayedAtMillis = System.currentTimeMillis(),
             ),
         )
+        // Timestamped event for Wrapped's busiest-day / time-of-day
+        // slides. Pruned to ~400 days so the table stays bounded.
+        val now = System.currentTimeMillis()
+        playEventDao.insert(
+            PlayEventEntity(
+                trackKey = key,
+                title = title,
+                artist = artist,
+                listenedMs = listenedMs,
+                completed = completed,
+                playedAtMillis = now,
+            ),
+        )
+        playEventDao.pruneBefore(now - PLAY_EVENT_RETENTION_MS)
     }
 
     suspend fun recordSkip(title: String, artist: String, videoId: String?) {
@@ -65,6 +82,10 @@ class SongPlayStatsRepository @Inject constructor(
 
     suspend fun allStats(): List<SongPlayStatsEntity> = dao.getAll()
 
+    /** Timestamped play events within the retention window (Wrapped). */
+    suspend fun playEvents(): List<PlayEventEntity> =
+        playEventDao.getSince(System.currentTimeMillis() - PLAY_EVENT_RETENTION_MS)
+
     /**
      * Bulk write for the history restore (v1.19.0): rows merged by
      * HistoryMerge land through the same DAO every shelf reads — the
@@ -81,4 +102,8 @@ class SongPlayStatsRepository @Inject constructor(
 
     suspend fun skipCountFor(title: String, artist: String): Int =
         dao.find(trackKeyOf(title, artist))?.skipCount ?: 0
+
+    private companion object {
+        const val PLAY_EVENT_RETENTION_MS = 400L * 24 * 60 * 60 * 1000
+    }
 }

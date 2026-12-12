@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -144,6 +145,8 @@ fun PlaylistScreen(
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onOpenAutoPicks: () -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onScrollToTopChanged: (Boolean) -> Unit = {},
     viewModel: PlaylistViewModel = hiltViewModel(),
@@ -181,6 +184,29 @@ fun PlaylistScreen(
     LifecycleResumeEffect(Unit) {
         viewModel.load()
         onPauseOrDispose { }
+    }
+
+    // A shared-playlist deep link (tunvio-backend.vercel.app/p/<token>)
+    // parks its token in SharedPlaylistImportRequests; MainShell has
+    // already switched to this tab. Consume it here — only the Library
+    // screen does — and open the import dialog prefilled.
+    val pendingSharedImportToken by viewModel.pendingSharedImportToken.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSharedImportToken) {
+        pendingSharedImportToken?.let { viewModel.consumeSharedImportRequest(it) }
+    }
+
+    // Import finished: toast the result (an Android toast, so it
+    // survives the navigation) and open the new playlist.
+    state.importedSharedPlaylist?.let { imported ->
+        LaunchedEffect(imported.id) {
+            android.widget.Toast.makeText(
+                context,
+                context.getString(R.string.pl_import_done, imported.title, imported.trackCount),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            viewModel.consumeImportedSharedPlaylist()
+            onOpenPlaylist(imported.id)
+        }
     }
 
     var menuTarget by remember { mutableStateOf<Pair<Long, GeneratedTrack>?>(null) }
@@ -437,19 +463,42 @@ fun PlaylistScreen(
                                 // small "+" alone was too easy to miss, so the
                                 // Library gets a labelled button in the list
                                 // itself. Same create dialog as the header.
-                                FilledTonalButton(
-                                    onClick = viewModel::openCreateDialog,
-                                    shape = RoundedCornerShape(16.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                                // Beside it, the shared-playlist import: paste
+                                // a friend's Tunvio share link or code.
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "New playlist",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    FilledTonalButton(
+                                        onClick = viewModel::openCreateDialog,
+                                        shape = RoundedCornerShape(16.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                        modifier = Modifier.weight(1f).height(52.dp),
+                                    ) {
+                                        Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "New playlist",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { viewModel.openImportDialog() },
+                                        shape = RoundedCornerShape(16.dp),
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                        modifier = Modifier.weight(1f).height(52.dp),
+                                    ) {
+                                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            stringResource(R.string.pl_import_shared_button),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                             val mostPlayedTop = state.mostPlayedTop
@@ -461,6 +510,16 @@ fun PlaylistScreen(
                                         onClick = onOpenStats,
                                     )
                                 }
+                            }
+                            item(key = "libraryAutoPicks") {
+                                app.tunvio.ui.screens.autopicks.AutoPicksCard(
+                                    onClick = onOpenAutoPicks,
+                                )
+                            }
+                            item(key = "libraryWrapped") {
+                                app.tunvio.ui.screens.wrapped.WrappedCard(
+                                    onClick = onOpenWrapped,
+                                )
                             }
                         }
                         if (filteredPlaylists.isNotEmpty()) {
@@ -644,6 +703,76 @@ fun PlaylistScreen(
                 TextButton(onClick = { viewModel.createCustomPlaylist(title) }, enabled = title.isNotBlank()) { Text(stringResource(R.string.common_create)) }
             },
             dismissButton = { TextButton(onClick = viewModel::dismissCreateDialog) { Text(stringResource(R.string.common_cancel)) } },
+        )
+    }
+
+    // ── Import shared playlist dialog ──
+    if (state.importDialogVisible) {
+        var input by remember(state.importPrefill) { mutableStateOf(state.importPrefill) }
+        val importError = state.importError
+        AlertDialog(
+            onDismissRequest = viewModel::dismissImportDialog,
+            title = { Text(stringResource(R.string.pl_import_shared_title)) },
+            text = {
+                Column {
+                    Text(
+                        stringResource(R.string.pl_import_shared_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = {
+                            input = it
+                            viewModel.clearImportError()
+                        },
+                        label = { Text(stringResource(R.string.pl_import_shared_label)) },
+                        placeholder = { Text(stringResource(R.string.pl_import_shared_hint)) },
+                        enabled = !state.isImportingShared,
+                        isError = importError != null,
+                        supportingText = importError?.let { error ->
+                            {
+                                Text(
+                                    stringResource(
+                                        when (error) {
+                                            SharedImportError.INVALID_LINK -> R.string.pl_import_error_invalid
+                                            SharedImportError.NOT_FOUND -> R.string.pl_import_error_not_found
+                                            SharedImportError.EMPTY -> R.string.pl_import_error_empty
+                                            SharedImportError.FAILED -> R.string.pl_import_error_failed
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                        maxLines = 3,
+                    )
+                    if (state.isImportingShared) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                stringResource(R.string.pl_import_busy),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.importSharedPlaylist(input) },
+                    enabled = input.isNotBlank() && !state.isImportingShared,
+                ) { Text(stringResource(R.string.pl_import_action)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissImportDialog,
+                    enabled = !state.isImportingShared,
+                ) { Text(stringResource(R.string.common_cancel)) }
+            },
         )
     }
 

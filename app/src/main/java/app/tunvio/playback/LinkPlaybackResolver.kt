@@ -6,6 +6,8 @@ import android.util.Log
 import app.tunvio.data.music.StreamApi
 import app.tunvio.data.music.YouTubeMusicTrack
 import app.tunvio.shared.share.KatMusicCode
+import app.tunvio.diagnostics.AppLog
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +29,15 @@ class LinkPlaybackResolver @Inject constructor(
     private val innerTube: StreamApi,
     private val http: OkHttpClient,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Handler: a failed link resolve must degrade to "nothing played",
+    // never take the process down (SupervisorJob alone does not stop an
+    // uncaught launch exception from crashing the app).
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, error ->
+                AppLog.e("LinkPlaybackResolver", "Suppressed link-resolve failure", error)
+            },
+    )
     private val json = Json { ignoreUnknownKeys = true }
     private val videoIdPattern = Regex("^[A-Za-z0-9_-]{6,24}$")
 

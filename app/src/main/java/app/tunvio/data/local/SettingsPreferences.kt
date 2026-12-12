@@ -217,6 +217,10 @@ data class MiscSettings(
      *  Existing progress is preserved so re-enabling resumes where you left off. */
     val podcastsEnabled: Boolean = true,
     val hasDismissedJoinSupportPrompt: Boolean = false,
+    /** Auto Picks DJ voice intros (TextToSpeech) at each segment start.
+     *  On by default — the voice is the feature — with the toggle on the
+     *  Auto Picks screen and in Settings → Library as the off switch. */
+    val autoPicksVoiceEnabled: Boolean = true,
 )
 
 /** Toggleable sections of the Home tab (see FeedScreen). Hero greeting and
@@ -354,6 +358,7 @@ class SettingsPreferences @Inject constructor(
         val PODCASTS_ENABLED = booleanPreferencesKey("lw_podcasts_enabled")
         val SUPPRESS_YOUTUBE_LOGIN_PROMPT = booleanPreferencesKey("lw_suppress_youtube_login_prompt")
         val HAS_DISMISSED_JOIN_SUPPORT_PROMPT = booleanPreferencesKey("lw_has_dismissed_join_support_prompt")
+        val AUTO_PICKS_VOICE_ENABLED = booleanPreferencesKey("lw_auto_picks_voice_enabled")
     }
 
     val settings: Flow<MiscSettings> = dataStore.data
@@ -446,6 +451,7 @@ class SettingsPreferences @Inject constructor(
                 likedSongsLocalSync = p.readSafely(Keys.LIKED_SONGS_LOCAL_SYNC) ?: true,
                 podcastsEnabled = p.readSafely(Keys.PODCASTS_ENABLED) ?: true,
                 hasDismissedJoinSupportPrompt = p.readSafely(Keys.HAS_DISMISSED_JOIN_SUPPORT_PROMPT) ?: false,
+                autoPicksVoiceEnabled = p.readSafely(Keys.AUTO_PICKS_VOICE_ENABLED) ?: true,
             )
         }
 
@@ -928,6 +934,15 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setLocalOnlyLikedTracks(value: String) {
         dataStore.edit { it[Keys.LIKED_SONGS_LOCAL_ONLY] = value }
+    }
+
+    /** Whether Auto Picks speaks its DJ intro at each segment start. */
+    val autoPicksVoiceEnabled: Flow<Boolean> = dataStore.data
+        .recoverPreferences("SettingsPreferences")
+        .map { it.readSafely(Keys.AUTO_PICKS_VOICE_ENABLED) ?: true }
+
+    suspend fun setAutoPicksVoiceEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_PICKS_VOICE_ENABLED] = enabled }
     }
 
     private companion object {

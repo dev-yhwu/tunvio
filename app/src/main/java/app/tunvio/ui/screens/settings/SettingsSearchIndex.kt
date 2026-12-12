@@ -1070,6 +1070,23 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "library.auto_picks_voice",
+                    title = "Auto Picks DJ voice",
+                    subtitle = "Spoken intros between Auto Picks segments",
+                    keywords = listOf(
+                        "auto picks", "dj", "voice", "radio", "intros", "host",
+                        "text to speech", "tts", "personal radio"
+                    ),
+                    icon = Icons.Filled.Mic,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.LIBRARY,
+                    section = "Content",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "library.import_yt",
                     title = "Import from YouTube Music",
                     subtitle = "Search, browse, or paste playlist links & IDs to import into library",

@@ -1,5 +1,29 @@
 # Changelog
 
+## Tunvio [1.22.0] - 2026-12-12
+
+### Added
+
+- Your Wrapped: a story-style slideshow of your listening — minutes listened, top song and top 5, top artist and top 5, your busiest listening day, and your listening personality — with animated counters and bars, colours from your artwork, and a shareable summary card. Built only from real on-device stats; slides adapt to how much you've listened.
+
+## Tunvio [1.21.0] - 2026-12-12
+
+### Added
+
+- Auto Picks: a personal DJ radio built from your listening — heavy rotation, liked mix, discovery, throwbacks and artist deep dives in rotating segments, with a voice host introducing each segment (toggleable), a Switch it up button, and skip learning that steers the session away from songs you skip.
+
+## Tunvio [1.20.0] - 2026-12-12
+
+### Added
+
+- Import a shared playlist: paste a Tunvio share link in Library ("Import shared") or open the link with Tunvio — the playlist lands in your library with its songs.
+- Share as text: send a playlist as a plain numbered track list from the playlist menu.
+
+### Fixed
+
+- Playback no longer gets stuck for good: a dead progress/watchdog loop after crossfade overlap is fixed, mid-song buffering freezes now recover or skip with a plain message, and prepare failures skip instead of parking on a raw error banner.
+- Background work can no longer crash the app from an uncaught exception; playback errors now show short human messages everywhere.
+
 ## Tunvio [1.19.1] - 2026-12-10
 
 ### Changed

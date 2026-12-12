@@ -211,4 +211,72 @@ class BackendPayloadsTest {
         assertEquals(3, messy.single().completedCount)
         assertEquals(0L, messy.single().lastPlayedAtMillis)
     }
+
+    @Test
+    fun parseSharedPlaylistReadsNameOwnerAndTracks() {
+        val shared = BackendPayloads.parseSharedPlaylist(
+            JSONObject(
+                """{"name": "Chill Mix", "ownerName": "Alice", "tracks": [
+                    {"videoId": "dQw4w9WgXcQ", "title": "Prague", "artist": "A", "durationSec": 142},
+                    {"videoId": "", "title": "Local Rip", "artist": "B"}
+                ]}""",
+            ),
+        )
+        assertEquals("Chill Mix", shared?.name)
+        assertEquals("Alice", shared?.ownerName)
+        assertEquals(2, shared?.tracks?.size)
+        assertEquals("dQw4w9WgXcQ", shared?.tracks?.get(0)?.videoId)
+        assertEquals(142, shared?.tracks?.get(0)?.durationSec)
+        // Empty videoId is the backend's "match me" convention, kept as-is.
+        assertEquals("", shared?.tracks?.get(1)?.videoId)
+        assertEquals(null, shared?.tracks?.get(1)?.durationSec)
+    }
+
+    @Test
+    fun parseSharedPlaylistToleratesMalformedEntries() {
+        val shared = BackendPayloads.parseSharedPlaylist(
+            JSONObject(
+                """{"name": "  Messy  ", "tracks": [
+                    {"title": "", "artist": ""},
+                    "junk",
+                    {"videoId": "not a video id!", "title": " Kept ", "artist": " C ",
+                     "durationSec": -5},
+                    {"videoId": "dQw4w9WgXcQ", "title": "Also kept", "artist": "D",
+                     "durationSec": 999999}
+                ]}""",
+            ),
+        )
+        assertEquals("Messy", shared?.name)
+        assertEquals("", shared?.ownerName)
+        assertEquals(2, shared?.tracks?.size)
+        // A non-YouTube-shaped videoId degrades to match-me, strings
+        // trim, and out-of-range durations drop to null.
+        assertEquals("", shared?.tracks?.get(0)?.videoId)
+        assertEquals("Kept", shared?.tracks?.get(0)?.title)
+        assertEquals("C", shared?.tracks?.get(0)?.artist)
+        assertEquals(null, shared?.tracks?.get(0)?.durationSec)
+        assertEquals(null, shared?.tracks?.get(1)?.durationSec)
+    }
+
+    @Test
+    fun parseSharedPlaylistCapsTrackCountAndClampsStrings() {
+        val tracksJson = (1..600).joinToString(",") {
+            """{"videoId": "", "title": "Song $it", "artist": "A"}"""
+        }
+        val shared = BackendPayloads.parseSharedPlaylist(
+            JSONObject("""{"name": "${"n".repeat(300)}", "tracks": [$tracksJson]}"""),
+        )
+        assertEquals(BackendPayloads.MAX_SHARED_TRACKS, shared?.tracks?.size)
+        assertEquals(200, shared?.name?.length)
+    }
+
+    @Test
+    fun parseSharedPlaylistRejectsNonPlaylistPayloads() {
+        assertEquals(null, BackendPayloads.parseSharedPlaylist(JSONObject("""{"ok": true}""")))
+        assertEquals(null, BackendPayloads.parseSharedPlaylist(JSONObject("""{"error": "not found"}""")))
+        // A name with no track list is still a (empty) shared playlist.
+        val empty = BackendPayloads.parseSharedPlaylist(JSONObject("""{"name": "Empty One"}"""))
+        assertEquals("Empty One", empty?.name)
+        assertTrue(empty?.tracks?.isEmpty() == true)
+    }
 }

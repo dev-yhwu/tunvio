@@ -8,6 +8,8 @@ import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
 import android.hardware.usb.UsbConstants
 import dagger.hilt.android.qualifiers.ApplicationContext
+import app.tunvio.diagnostics.AppLog
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,7 +34,15 @@ import javax.inject.Singleton
 class UsbExclusiveState @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Handler: a USB attach/detach refresh failure must never crash the
+    // process (SupervisorJob alone does not contain an uncaught launch
+    // exception).
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            CoroutineExceptionHandler { _, error ->
+                AppLog.e("UsbExclusiveState", "Suppressed USB state failure", error)
+            },
+    )
 
     private val _isAvailable = MutableStateFlow(false)
     val isAvailable: StateFlow<Boolean> = _isAvailable.asStateFlow()

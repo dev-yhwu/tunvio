@@ -48,7 +48,7 @@ internal class CastPlayback(
         override fun onSessionEnded(session: CastSession, error: Int) = detach()
         override fun onSessionResumeFailed(session: CastSession, error: Int) = detach()
         override fun onSessionStartFailed(session: CastSession, error: Int) {
-            owner.castError("Could not connect to Chromecast ($error)")
+            owner.castError("Could not connect to Chromecast")
         }
         override fun onSessionSuspended(session: CastSession, reason: Int) {
             loadJob?.cancel()
@@ -109,7 +109,7 @@ internal class CastPlayback(
                         if (contentId == url) {
                             loading = false
                             if (!result.status.isSuccess) {
-                                owner.castError("Chromecast could not play this audio (${result.status.statusCode})")
+                                owner.castError("Chromecast could not play this audio")
                             } else {
                                 if (!requestedPlaying) remote.pause()
                                 updateState()
@@ -120,7 +120,7 @@ internal class CastPlayback(
                 throw cancelled
             } catch (error: Exception) {
                 loading = false
-                owner.castError(error.message ?: "Could not cast this track")
+                owner.castError("Could not cast this track")
             }
         }
     }

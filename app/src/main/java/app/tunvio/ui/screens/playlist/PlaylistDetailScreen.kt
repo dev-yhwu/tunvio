@@ -1384,6 +1384,27 @@ fun PlaylistDetailScreen(
                                     overflowMenuOpen = false
                                 },
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(app.tunvio.R.string.pd_share_as_text)) },
+                                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                                onClick = {
+                                    overflowMenuOpen = false
+                                    // Name + numbered tracklist, with the
+                                    // share link appended when this playlist
+                                    // already has one (no sync is forced
+                                    // just to share text).
+                                    val shareUrl = app.tunvio.data.backend.PlaylistShareLink
+                                        .urlFor(shareTokens[playlistId.toString()])
+                                    val text = app.tunvio.data.playlist.PlaylistTextShare
+                                        .format(playlist.title, playlist.tracks, shareUrl)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, playlist.title)
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, null))
+                                },
+                            )
                                 if (!isLocalSongs) DropdownMenuItem(
                                     text = { Text(stringResource(app.tunvio.R.string.pd_delete_item), color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },

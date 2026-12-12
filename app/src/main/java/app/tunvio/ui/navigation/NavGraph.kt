@@ -165,8 +165,15 @@ fun KatMusicNavHost(
             currentRoute != Screen.Splash.route && currentRoute != Screen.Login.route
         ) {
             if (currentRoute != route) {
-                navController.navigate(route) {
-                    launchSingleTop = true
+                // If the destination is already in the back stack (e.g. a
+                // shared-playlist deep link routing to MainShell while a
+                // playlist detail is pushed over it), pop back to it
+                // instead of stacking a second copy on top.
+                val popped = navController.popBackStack(route, false)
+                if (!popped) {
+                    navController.navigate(route) {
+                        launchSingleTop = true
+                    }
                 }
             }
             appRouteBridge.routeNavigator.consumeRoute()
@@ -397,6 +404,12 @@ fun KatMusicNavHost(
                 onOpenSearchResultPlaylist = { playlistId ->
                     navController.navigate(Screen.FeedPlaylistDetail.createRoute(playlistId))
                 },
+                onOpenAutoPicks = {
+                    navController.navigate(Screen.AutoPicks.route) { launchSingleTop = true }
+                },
+                onOpenWrapped = {
+                    navController.navigate(Screen.Wrapped.route) { launchSingleTop = true }
+                },
                 onOpenPodcasts = {
                     navController.navigate(Screen.Podcasts.route)
                 },
@@ -464,6 +477,22 @@ fun KatMusicNavHost(
         composable(Screen.ListenTogether.route) {
             BackAwareScreen(onBack = { navController.popBackStack() }) {
                 ListenTogetherScreen(onBack = { navController.popBackStack() })
+            }
+        }
+
+        composable(Screen.AutoPicks.route) {
+            BackAwareScreen(onBack = { navController.popBackStack() }) {
+                app.tunvio.ui.screens.autopicks.AutoPicksScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
+        }
+
+        composable(Screen.Wrapped.route) {
+            BackAwareScreen(onBack = { navController.popBackStack() }) {
+                app.tunvio.ui.screens.wrapped.WrappedScreen(
+                    onBack = { navController.popBackStack() },
+                )
             }
         }
 

@@ -149,6 +149,19 @@
                 <data android:host="spotify.link" />
             </intent-filter>
 
+            <!-- Tunvio shared-playlist links: opening one offers Tunvio
+                 as a handler (autoVerify stays false — the backend host
+                 serves no assetlinks, so the chooser is the honest UX)
+                 and lands in the Library import dialog. -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="tunvio-backend.vercel.app" />
+                <data android:pathPrefix="/p/" />
+            </intent-filter>
+
             <!-- Share target for music links & song titles -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -181,6 +181,8 @@ fun FeedScreen(
     onOpenFriends: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenListenTogether: () -> Unit = {},
+    onOpenAutoPicks: () -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
     onScrollToTopChanged: (Boolean) -> Unit = {},
     onOpenFriendProfile: (username: String, displayName: String?, avatarUrl: String?) -> Unit = { _, _, _ -> },
     onOpenNewReleases: () -> Unit = {},
@@ -621,6 +623,21 @@ fun FeedScreen(
                             )
                         }
                     }
+                    }
+
+                    if (showSynthetic) {
+                        item(key = "auto_picks") {
+                            app.tunvio.ui.screens.autopicks.AutoPicksCard(
+                                onClick = onOpenAutoPicks,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                        item(key = "wrapped") {
+                            app.tunvio.ui.screens.wrapped.WrappedCard(
+                                onClick = onOpenWrapped,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
                     }
 
                     val quickTiles = (if (state.feedData.isYtConnected) {
