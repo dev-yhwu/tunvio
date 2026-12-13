@@ -357,7 +357,7 @@ dependencies {
     // methods are no-ops under returnDefaultValues): BackendPayloadsTest
     // asserts on the actual wire format.
     testImplementation("org.json:json:20240303")
-    testImplementation("com.google.truth:truth:1.4.2")
+    testImplementation("com.google.truth:truth:1.4.5")
     testImplementation("org.robolectric:robolectric:4.12.2")
     testImplementation("io.mockk:mockk:1.13.10")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
