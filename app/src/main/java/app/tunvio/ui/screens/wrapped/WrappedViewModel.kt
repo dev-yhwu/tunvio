@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunvio.R
+import app.tunvio.data.backend.BackendPreferences
 import app.tunvio.data.playlist.PlaylistRepository
 import app.tunvio.data.repository.NowPlayingPaletteExtractor
 import app.tunvio.data.repository.SongPlayStatsRepository
@@ -34,6 +35,8 @@ data class WrappedUiState(
     val songAccentHex: String? = null,
     /** Palette accent (hex) from the top artist's artwork, if extractable. */
     val artistAccentHex: String? = null,
+    /** Signed-in Tunvio username for the personalised opener; null for guests. */
+    val username: String? = null,
     val sharing: Boolean = false,
 )
 
@@ -50,12 +53,20 @@ class WrappedViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val paletteExtractor: NowPlayingPaletteExtractor,
     private val fileExportHelper: FileExportHelper,
+    private val backendPreferences: BackendPreferences,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(WrappedUiState())
     val state: StateFlow<WrappedUiState> = _state.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            backendPreferences.account.collect { account ->
+                _state.value = _state.value.copy(
+                    username = if (account.isAccountSignedIn) account.accountUsername else null,
+                )
+            }
+        }
         viewModelScope.launch {
             val stats = withContext(Dispatchers.IO) {
                 val tracks = runCatching { songPlayStatsRepository.allStats() }
@@ -85,7 +96,7 @@ class WrappedViewModel @Inject constructor(
                 }.getOrDefault(0)
                 WrappedStatsEngine.compute(tracks, events, likedSongs = liked)
             }
-            _state.value = WrappedUiState(stats = stats)
+            _state.value = _state.value.copy(stats = stats)
 
             // Dynamic colours land after the story is already showing;
             // slides cross-fade to them when they arrive.
@@ -110,7 +121,11 @@ class WrappedViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val bitmap = withContext(Dispatchers.IO) {
-                    val artwork = stats.topSong?.artworkUrl?.let { loadArtworkBitmap(it) }
+                    // Summary layout leads with the top artist photo,
+                    // matching the on-screen card; top-song art is the
+                    // fallback when no artist artwork is stored.
+                    val artwork = (stats.topArtist?.artworkUrl ?: stats.topSong?.artworkUrl)
+                        ?.let { loadArtworkBitmap(it) }
                     val logo = runCatching {
                         BitmapFactory.decodeResource(context.resources, R.drawable.tunvio_logo)
                     }.getOrNull()

@@ -238,6 +238,7 @@ fun ExpressiveGroupTrackRow(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    containerColor: androidx.compose.ui.graphics.Color? = null,
     leading: @Composable () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -250,7 +251,8 @@ fun ExpressiveGroupTrackRow(
     Card(
         shape = shape,
         colors = CardDefaults.cardColors(
-            containerColor = if (isPlaying) playingContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (isPlaying) playingContainer
+            else containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier

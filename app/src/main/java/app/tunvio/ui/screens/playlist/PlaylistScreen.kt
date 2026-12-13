@@ -51,6 +51,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material.icons.filled.BookmarkAdd
@@ -124,6 +126,7 @@ import app.tunvio.ui.components.PlaylistCover
 import app.tunvio.ui.components.TrackContextMenuSheet
 import app.tunvio.ui.components.TrackMenuCapabilities
 import app.tunvio.ui.components.TrackMenuTarget
+import app.tunvio.ui.components.TunvioGlassSurface
 import app.tunvio.ui.components.adaptiveContentWidth
 import app.tunvio.ui.screens.shell.FloatingNavDefaults
 import app.tunvio.ui.theme.ExpressivePillShape
@@ -142,11 +145,13 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistScreen(
+    onOpenSettings: () -> Unit = {},
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenAutoPicks: () -> Unit = {},
     onOpenWrapped: () -> Unit = {},
+    onOpenListeningStats: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onScrollToTopChanged: (Boolean) -> Unit = {},
     viewModel: PlaylistViewModel = hiltViewModel(),
@@ -166,6 +171,7 @@ fun PlaylistScreen(
     val playbackState by musicPlayer.chromeState.collectAsStateWithLifecycle()
     val addToPlaylist = app.tunvio.ui.screens.player.LocalAddToPlaylist.current
     var searchQuery by remember { mutableStateOf("") }
+    var libraryFilter by remember { mutableStateOf("All") }
     var coverEditorPlaylistId by remember { mutableStateOf<Long?>(null) }
     var coverPickerPlaylistId by remember { mutableStateOf<Long?>(null) }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -221,6 +227,7 @@ fun PlaylistScreen(
                 .align(Alignment.TopCenter),
         ) {
             var sortMenuExpanded by remember { mutableStateOf(false) }
+            var createMenuExpanded by remember { mutableStateOf(false) }
             ScreenHeader(
                 title = if (selectedPlaylists.isNotEmpty()) stringResource(R.string.pl_selected_count, selectedPlaylists.size) else "Your library",
                 subtitle = if (selectedPlaylists.isNotEmpty()) stringResource(R.string.pl_select_more_hint) else {
@@ -241,17 +248,38 @@ fun PlaylistScreen(
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pl_clear_selection_cd))
                         }
                     } else {
-                        IconButton(
-                            onClick = viewModel::openCreateDialog,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.pl_create_cd))
+                        Box {
+                            IconButton(
+                                onClick = { createMenuExpanded = true },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.pl_create_cd))
+                            }
+                            DropdownMenu(
+                                expanded = createMenuExpanded,
+                                onDismissRequest = { createMenuExpanded = false },
+                                shape = RoundedCornerShape(22.dp),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                tonalElevation = 4.dp,
+                                shadowElevation = 10.dp,
+                            ) {
+                                DropdownMenuItem(text = { Text("New playlist") }, onClick = { createMenuExpanded = false; viewModel.openCreateDialog() })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_import_shared_button)) }, onClick = { createMenuExpanded = false; viewModel.openImportDialog() })
+                                DropdownMenuItem(text = { Text("Smart playlists") }, onClick = { createMenuExpanded = false; viewModel.createSmartPlaylists() })
+                                DropdownMenuItem(text = { Text("Generator") }, onClick = { createMenuExpanded = false; onOpenGenerator() })
+                            }
                         }
                         IconButton(
                             onClick = onOpenDownloads,
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(Icons.Filled.Download, contentDescription = "Downloads")
+                        }
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
                         }
                         Box {
                             Surface(
@@ -273,7 +301,14 @@ fun PlaylistScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        stringResource(R.string.pl_sort_label),
+                                        stringResource(
+                                            when (state.sortMode) {
+                                                PlaylistSortMode.DATE_DESC -> R.string.pl_sort_newest
+                                                PlaylistSortMode.DATE_ASC -> R.string.pl_sort_oldest
+                                                PlaylistSortMode.NAME -> R.string.pl_sort_name
+                                                PlaylistSortMode.TRACK_COUNT -> R.string.pl_sort_track_count
+                                            },
+                                        ),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -289,17 +324,17 @@ fun PlaylistScreen(
                                 shadowElevation = 10.dp,
                                 modifier = Modifier.padding(vertical = 4.dp),
                             ) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_newest)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.DATE_DESC); sortMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_oldest)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.DATE_ASC); sortMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_name)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.NAME); sortMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_track_count)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.TRACK_COUNT); sortMenuExpanded = false })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_newest)) }, trailingIcon = if (state.sortMode == PlaylistSortMode.DATE_DESC) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null, onClick = { viewModel.setSortMode(PlaylistSortMode.DATE_DESC); sortMenuExpanded = false })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_oldest)) }, trailingIcon = if (state.sortMode == PlaylistSortMode.DATE_ASC) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null, onClick = { viewModel.setSortMode(PlaylistSortMode.DATE_ASC); sortMenuExpanded = false })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_name)) }, trailingIcon = if (state.sortMode == PlaylistSortMode.NAME) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null, onClick = { viewModel.setSortMode(PlaylistSortMode.NAME); sortMenuExpanded = false })
+                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_track_count)) }, trailingIcon = if (state.sortMode == PlaylistSortMode.TRACK_COUNT) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null, onClick = { viewModel.setSortMode(PlaylistSortMode.TRACK_COUNT); sortMenuExpanded = false })
                             }
                         }
                     }
                 },
             )
 
-            // Search Bar + Generator button matching Downloads tab design
+            // Full-width library search; create paths live in the header + menu
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -340,47 +375,44 @@ fun PlaylistScreen(
                         .height(52.dp),
                 )
 
-                FilledTonalButton(
-                    onClick = viewModel::createSmartPlaylists,
-                    enabled = !state.isGenerating,
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.height(52.dp),
-                ) {
-                    Icon(Icons.Filled.AutoAwesome, contentDescription = "Smart playlists", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Smart", style = MaterialTheme.typography.labelLarge)
-                }
+            }
 
-                FilledTonalButton(
-                    onClick = onOpenGenerator,
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.height(52.dp),
-                ) {
-                    Icon(
-                        Icons.Filled.AutoAwesome,
-                        contentDescription = "Generator",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "Generator",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
+            // Spotify-familiar library filters, wired to real local
+            // playlist state (pinned is a stored playlist flag).
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf("All", "Playlists", "Pinned").forEach { label ->
+                    val selected = libraryFilter == label
+                    Surface(
+                        onClick = { libraryFilter = label },
+                        shape = CircleShape,
+                        color = if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f),
+                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        )
+                    }
                 }
             }
 
-            val filteredPlaylists = remember(state.playlists, searchQuery) {
+            val filteredPlaylists = remember(state.playlists, searchQuery, libraryFilter) {
                 val matching = if (searchQuery.isBlank()) state.playlists else state.playlists.filter {
                     it.title.contains(searchQuery, ignoreCase = true) ||
                         it.tracks.any { t -> t.name.contains(searchQuery, ignoreCase = true) || t.artist.contains(searchQuery, ignoreCase = true) }
                 }
-                if (searchQuery.isBlank()) matching.filterNot {
+                val base = if (searchQuery.isBlank()) matching.filterNot {
                     it.mode == LIKED_SONGS_MODE || it.mode == LOCAL_SONGS_MODE
                 } else matching
+                if (libraryFilter == "Pinned") base.filter { it.isPinned } else base
             }
 
             Box(
@@ -390,14 +422,14 @@ fun PlaylistScreen(
             ) {
                 when {
                     state.isLoading && state.playlists.isEmpty() && !state.isGenerating -> LoadingState()
-                    filteredPlaylists.isEmpty() && searchQuery.isNotBlank() && !state.isGenerating -> EmptyState()
+                    filteredPlaylists.isEmpty() && searchQuery.isNotBlank() && !state.isGenerating -> EmptyState(searchQuery)
                     else -> LazyColumn(
                         state = libraryListState,
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = FloatingNavDefaults.contentBottomPadding()),
                         verticalArrangement = Arrangement.spacedBy(app.tunvio.ui.components.GroupGap),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        if (searchQuery.isBlank() && selectedPlaylists.isEmpty()) {
+                        if (searchQuery.isBlank() && selectedPlaylists.isEmpty() && libraryFilter == "All") {
                             item(key = "libraryCollections") {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(
@@ -457,69 +489,6 @@ fun PlaylistScreen(
                                         }
                                     }
                                 }
-                            }
-                            item(key = "libraryNewPlaylist") {
-                                // Always-visible create action: the header's
-                                // small "+" alone was too easy to miss, so the
-                                // Library gets a labelled button in the list
-                                // itself. Same create dialog as the header.
-                                // Beside it, the shared-playlist import: paste
-                                // a friend's Tunvio share link or code.
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = viewModel::openCreateDialog,
-                                        shape = RoundedCornerShape(16.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                        modifier = Modifier.weight(1f).height(52.dp),
-                                    ) {
-                                        Icon(Icons.Filled.PlaylistAdd, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            "New playlist",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { viewModel.openImportDialog() },
-                                        shape = RoundedCornerShape(16.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                        modifier = Modifier.weight(1f).height(52.dp),
-                                    ) {
-                                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            stringResource(R.string.pl_import_shared_button),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
-                            val mostPlayedTop = state.mostPlayedTop
-                            if (mostPlayedTop != null) {
-                                item(key = "libraryMostPlayed") {
-                                    MostPlayedCard(
-                                        top = mostPlayedTop,
-                                        trackCount = state.mostPlayedTrackCount,
-                                        onClick = onOpenStats,
-                                    )
-                                }
-                            }
-                            item(key = "libraryAutoPicks") {
-                                app.tunvio.ui.screens.autopicks.AutoPicksCard(
-                                    onClick = onOpenAutoPicks,
-                                )
-                            }
-                            item(key = "libraryWrapped") {
-                                app.tunvio.ui.screens.wrapped.WrappedCard(
-                                    onClick = onOpenWrapped,
-                                )
                             }
                         }
                         if (filteredPlaylists.isNotEmpty()) {
@@ -618,6 +587,68 @@ fun PlaylistScreen(
                                         selectedPlaylists = if (selectedPlaylists.contains(playlist.id)) selectedPlaylists - playlist.id else selectedPlaylists + playlist.id
                                     },
                                 )
+                            }
+                        }
+                        if (searchQuery.isBlank() && selectedPlaylists.isEmpty() && libraryFilter == "All") {
+                            val mostPlayedTop = state.mostPlayedTop
+                            if (mostPlayedTop != null) {
+                                item(key = "libraryMostPlayed") {
+                                    MostPlayedCard(
+                                        top = mostPlayedTop,
+                                        trackCount = state.mostPlayedTrackCount,
+                                        onClick = onOpenStats,
+                                    )
+                                }
+                            }
+                            item(key = "libraryAutoPicks") {
+                                app.tunvio.ui.screens.autopicks.AutoPicksCard(
+                                    onClick = onOpenAutoPicks,
+                                )
+                            }
+                            item(key = "libraryWrapped") {
+                                app.tunvio.ui.screens.wrapped.WrappedCard(
+                                    onClick = onOpenWrapped,
+                                )
+                            }
+                            item(key = "libraryListeningStats") {
+                                TunvioGlassSurface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    tintColor = Color(0xFF2979FF),
+                                    onClick = onOpenListeningStats,
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color(0xFF2979FF),
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.Filled.BarChart,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(24.dp),
+                                                )
+                                            }
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "Listening stats",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                "This week: minutes, top song, top artist and insights",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -898,7 +929,7 @@ private fun LoadingState() {
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(query: String = "") {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(shape = ExpressivePillShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(96.dp)) {
@@ -907,10 +938,10 @@ private fun EmptyState() {
                 }
             }
             Spacer(Modifier.height(20.dp))
-            Text(stringResource(R.string.pl_empty), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(if (query.isBlank()) stringResource(R.string.pl_empty) else "No matches for \u201c$query\u201d", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(R.string.pl_empty_hint),
+                if (query.isBlank()) stringResource(R.string.pl_empty_hint) else "Try a different playlist or song name.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1047,7 +1078,7 @@ private fun PlaylistCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    stringResource(R.string.pl_subtitle_local, playlist.tracks.size, formatDate(playlist.createdAtMillis)),
+                    "Playlist \u00b7 ${playlist.remoteTrackCount ?: playlist.tracks.size} songs",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

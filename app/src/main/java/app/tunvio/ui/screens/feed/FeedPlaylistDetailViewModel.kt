@@ -159,6 +159,10 @@ class FeedPlaylistDetailViewModel @Inject constructor(
     fun playFrom(index: Int) {
         val playlist = (_uiState.value as? FeedPlaylistDetailUiState.Success)?.playlist ?: return
         if (playlist.tracks.isEmpty()) return
+        if (index == 0 && musicPlayer.state.value.sourceLabel == playlist.title.ifBlank { "Feed mix" }) {
+            musicPlayer.togglePlayPause()
+            return
+        }
         musicPlayer.playQueue(
             tracks = playlist.tracks.map { it.toPlayableTrack() },
             startIndex = index.coerceIn(0, playlist.tracks.lastIndex),
@@ -169,10 +173,15 @@ class FeedPlaylistDetailViewModel @Inject constructor(
     fun shuffle() {
         val playlist = (_uiState.value as? FeedPlaylistDetailUiState.Success)?.playlist ?: return
         if (playlist.tracks.isEmpty()) return
+        if (musicPlayer.state.value.sourceLabel == playlist.title.ifBlank { "Feed mix" }) {
+            musicPlayer.toggleShuffle()
+            return
+        }
         musicPlayer.playQueue(
-            tracks = playlist.tracks.shuffled().map { it.toPlayableTrack() },
-            startIndex = 0,
+            tracks = playlist.tracks.map { it.toPlayableTrack() },
+            startIndex = playlist.tracks.indices.random(),
             sourceLabel = playlist.title.ifBlank { "Feed mix" },
+            startShuffled = true,
         )
     }
 

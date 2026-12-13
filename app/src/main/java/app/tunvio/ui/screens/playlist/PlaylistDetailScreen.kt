@@ -240,7 +240,8 @@ fun PlaylistDetailScreen(
         return
     }
 
-    val isThisPlaylistPlaying = playbackState.isPlaying && playbackState.sourceLabel == playlist.title
+    val isThisPlaylistSource = playbackState.sourceLabel == playlist.title
+    val isThisPlaylistPlaying = isThisPlaylistSource && playbackState.isPlaying
     val localSongsViewModel: LocalSongsViewModel = hiltViewModel()
     val localFolders by localSongsViewModel.folders.collectAsStateWithLifecycle()
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -270,7 +271,6 @@ fun PlaylistDetailScreen(
     var sortAscending by remember(playlistId) { mutableStateOf(savedSort.second) }
     var isReorderLocked by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
-    var isSearchActive by remember { mutableStateOf(false) }
 
     // Local songs browser state (only used when playlist.mode == LOCAL_SONGS_MODE):
     // All songs / Folders / Recently added. Folder groups come from the import
@@ -403,7 +403,7 @@ fun PlaylistDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(440.dp)
+                .height(580.dp)
                 .graphicsLayer {
                     translationY = -scrollOffset * 0.45f
                     alpha = (1f - (scrollOffset / 520f)).coerceIn(0.1f, 1f)
@@ -454,10 +454,22 @@ fun PlaylistDetailScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 150.dp)
+                        .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp)
                         .padding(horizontal = 4.dp),
                 ) {
-                    // Big Bold Playlist Title (overlaid in hero)
+                    // Spotify-familiar discrete square cover on the
+                    // dynamic backdrop, title/meta below it.
+                    Box(
+                        Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PlaylistCover(
+                            playlist = playlist,
+                            modifier = Modifier.size(220.dp),
+                            cornerRadius = 16.dp,
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
                     Text(
                         text = playlist.title,
                         style = MaterialTheme.typography.headlineLarge,
@@ -477,141 +489,81 @@ fun PlaylistDetailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    // Share UI — the user's own playlists only (the
-                    // backend sync never takes Liked Songs, Local Songs
-                    // or YouTube-only mirrors, so those can never have
-                    // a link). With a token: the link row (tap shares,
-                    // copy button copies). Without one: a Share button
-                    // that runs the sync first and only then shares —
-                    // if no link comes back it says so plainly instead
-                    // of sharing a dead URL.
                     val shareToken = shareTokens[playlistId.toString()]
                     val existingShareUrl = app.tunvio.data.backend.PlaylistShareLink.urlFor(shareToken)
                     val isShareable = playlist.mode != LIKED_SONGS_MODE &&
                         playlist.mode != LOCAL_SONGS_MODE &&
                         !playlist.isYouTubeOnly
-                    if (existingShareUrl != null) {
-                        val shareUrl = existingShareUrl
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable {
+                    val sharePlaylist: () -> Unit = {
+                        val url = existingShareUrl
+                        if (url != null) {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
+                            }
+                            context.startActivity(Intent.createChooser(intent, null))
+                        } else if (isShareable && !shareBusy) {
+                            shareBusy = true
+                            shareScope.launch {
+                                val prepared = viewModel.shareUrlFor(playlistId)
+                                shareBusy = false
+                                if (prepared != null) {
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                        putExtra(Intent.EXTRA_TEXT, prepared)
                                     }
                                     context.startActivity(Intent.createChooser(intent, null))
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = stringResource(app.tunvio.R.string.pd_share_link),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = shareUrl,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = {
-                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(shareUrl))
+                                } else {
                                     android.widget.Toast.makeText(
                                         context,
-                                        context.getString(app.tunvio.R.string.pd_share_link_copied),
-                                        android.widget.Toast.LENGTH_SHORT,
+                                        context.getString(app.tunvio.R.string.pd_share_failed),
+                                        android.widget.Toast.LENGTH_LONG,
                                     ).show()
-                                },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.ContentCopy,
-                                    contentDescription = stringResource(app.tunvio.R.string.pd_share_link),
-                                    modifier = Modifier.size(16.dp),
-                                )
+                                }
                             }
                         }
-                    } else if (isShareable) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable(enabled = !shareBusy) {
-                                    shareBusy = true
-                                    shareScope.launch {
-                                        val url = viewModel.shareUrlFor(playlistId)
-                                        shareBusy = false
-                                        if (url != null) {
-                                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, url)
-                                            }
-                                            context.startActivity(Intent.createChooser(intent, null))
-                                        } else {
-                                            android.widget.Toast.makeText(
-                                                context,
-                                                context.getString(app.tunvio.R.string.pd_share_failed),
-                                                android.widget.Toast.LENGTH_LONG,
-                                            ).show()
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Share,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = stringResource(
-                                    if (shareBusy) {
-                                        app.tunvio.R.string.pd_share_preparing
-                                    } else {
-                                        app.tunvio.R.string.pd_share_playlist
-                                    },
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
                     }
-
                     Spacer(Modifier.height(18.dp))
 
                     // Hero Action Buttons (Shuffle • Big Play Pill)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (!isLocalPlaylist) {
+                            FilledTonalIconButton(
+                                onClick = { viewModel.downloadPlaylist(playlistId) },
+                                shape = CircleShape,
+                                modifier = Modifier.size(50.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Download,
+                                    contentDescription = stringResource(app.tunvio.R.string.pl_download_all),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        if (existingShareUrl != null || isShareable) {
+                            FilledTonalIconButton(
+                                onClick = sharePlaylist,
+                                enabled = !shareBusy,
+                                shape = CircleShape,
+                                modifier = Modifier.size(50.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Share,
+                                    contentDescription = stringResource(app.tunvio.R.string.pd_share_playlist),
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
                         // Circular Shuffle Button
                         FilledTonalIconButton(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (isThisPlaylistPlaying) {
+                                if (isThisPlaylistSource) {
                                     musicPlayer.toggleShuffle()
                                 } else if (displayTracks.isNotEmpty()) {
                                     val playableTracks = displayTracks.map(GeneratedTrack::toPlayableTrack)
@@ -626,12 +578,12 @@ fun PlaylistDetailScreen(
                             },
                             shape = CircleShape,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (isThisPlaylistPlaying && playbackState.shuffleEnabled) {
+                                containerColor = if (isThisPlaylistSource && playbackState.shuffleEnabled) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.secondaryContainer
                                 },
-                                contentColor = if (isThisPlaylistPlaying && playbackState.shuffleEnabled) {
+                                contentColor = if (isThisPlaylistSource && playbackState.shuffleEnabled) {
                                     MaterialTheme.colorScheme.onPrimary
                                 } else {
                                     MaterialTheme.colorScheme.onSecondaryContainer
@@ -653,7 +605,9 @@ fun PlaylistDetailScreen(
                         Button(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (playlist.tracks.isNotEmpty()) {
+                                if (isThisPlaylistSource) {
+                                    musicPlayer.togglePlayPause()
+                                } else if (displayTracks.isNotEmpty()) {
                                     musicPlayer.playQueue(
                                         displayTracks.map(GeneratedTrack::toPlayableTrack),
                                         startIndex = 0,
@@ -669,8 +623,7 @@ fun PlaylistDetailScreen(
                             ),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 8.dp),
                             modifier = Modifier
-                                .height(50.dp)
-                                .padding(horizontal = 4.dp)
+                                .size(56.dp)
                                 .graphicsLayer {
                                     scaleX = playScale
                                     scaleY = playScale
@@ -681,32 +634,6 @@ fun PlaylistDetailScreen(
                                 contentDescription = null,
                                 modifier = Modifier.size(26.dp),
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (isThisPlaylistPlaying) stringResource(app.tunvio.R.string.pd_playing) else stringResource(app.tunvio.R.string.pd_play),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        // Locate current song
-                        FilledTonalIconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val playingTrack = playbackState.current
-                                if (playingTrack != null && isThisPlaylistPlaying) {
-                                    val index = displayTracks.indexOfFirst { it.name.equals(playingTrack.title, ignoreCase = true) && it.artist.equals(playingTrack.artist, ignoreCase = true) }
-                                    if (index >= 0) {
-                                        dragScope.launch { listState.animateScrollToItem(index + 1) } // +1 for the hero section
-                                    }
-                                }
-                            },
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            ),
-                            modifier = Modifier.size(50.dp),
-                        ) {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = stringResource(app.tunvio.R.string.pd_locate_cd), modifier = Modifier.size(22.dp))
                         }
                     }
 
@@ -815,12 +742,6 @@ fun PlaylistDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                stringResource(app.tunvio.R.string.pd_track_count, playlist.tracks.size),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium,
-                            )
                             IconButton(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -869,7 +790,7 @@ fun PlaylistDetailScreen(
                     }
 
                     AnimatedVisibility(
-                        visible = isSearchActive,
+                        visible = true,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {
@@ -935,7 +856,10 @@ fun PlaylistDetailScreen(
                             LoadingPulse(message = stringResource(app.tunvio.R.string.pd_loading))
                         } else {
                             Text(
-                                stringResource(app.tunvio.R.string.pd_empty),
+                                stringResource(
+                                    if (searchQuery.isNotBlank()) app.tunvio.R.string.pd_no_search_results
+                                    else app.tunvio.R.string.pd_empty,
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1227,7 +1151,7 @@ fun PlaylistDetailScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = showScrolledHeader && playlist.tracks.isNotEmpty(),
+                    visible = showScrolledHeader && playlist.tracks.isNotEmpty() && isThisPlaylistSource,
                     enter = fadeIn() + scaleIn(),
                     exit = fadeOut() + scaleOut(),
                 ) {
@@ -1235,7 +1159,7 @@ fun PlaylistDetailScreen(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             val playingTrack = playbackState.current
-                            if (playingTrack != null && isThisPlaylistPlaying) {
+                            if (playingTrack != null && isThisPlaylistSource) {
                                 val index = displayTracks.indexOfFirst { it.name.equals(playingTrack.title, ignoreCase = true) && it.artist.equals(playingTrack.artist, ignoreCase = true) }
                                 if (index >= 0) {
                                     dragScope.launch { listState.animateScrollToItem(index + 1) }
@@ -1254,26 +1178,13 @@ fun PlaylistDetailScreen(
 
                 Spacer(Modifier.width(6.dp))
 
-                // Translucent Actions Pill (Search / More Menu)
+                // Translucent actions pill. Find-in-playlist lives under
+                // the header (always visible), so no duplicate search icon.
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = if (showScrolledHeader) Color.Transparent else Color.Black.copy(alpha = 0.38f),
                 ) {
                     Row {
-                        IconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                isSearchActive = !isSearchActive
-                                if (!isSearchActive) searchQuery = ""
-                            },
-                            modifier = Modifier.size(42.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Search,
-                                contentDescription = stringResource(app.tunvio.R.string.pd_search_cd),
-                                tint = if (isSearchActive) MaterialTheme.colorScheme.primary else if (showScrolledHeader) MaterialTheme.colorScheme.onSurface else Color.White,
-                            )
-                        }
                         Box {
                             IconButton(
                                 onClick = {
@@ -1656,12 +1567,12 @@ private fun NativeTrackRow(
 ) {
     app.tunvio.ui.components.ExpressiveGroupTrackRow(
         title = track.name,
-        subtitle = listOfNotNull(track.artist.takeIf(String::isNotBlank), track.album?.takeIf(String::isNotBlank))
-            .joinToString(" · ")
-            .ifBlank { track.artist },
+        subtitle = track.artist,
         position = app.tunvio.ui.components.GroupPosition.SINGLE,
         isPlaying = isPlaying,
         onClick = onClick,
+        onLongClick = onMenu,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         modifier = modifier,
         leading = {
             Box(modifier = Modifier.size(52.dp)) {

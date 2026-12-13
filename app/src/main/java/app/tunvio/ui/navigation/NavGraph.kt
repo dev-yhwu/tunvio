@@ -410,6 +410,9 @@ fun KatMusicNavHost(
                 onOpenWrapped = {
                     navController.navigate(Screen.Wrapped.route) { launchSingleTop = true }
                 },
+                onOpenListeningStats = {
+                    navController.navigate(Screen.ListeningStats.route) { launchSingleTop = true }
+                },
                 onOpenPodcasts = {
                     navController.navigate(Screen.Podcasts.route)
                 },
@@ -470,6 +473,7 @@ fun KatMusicNavHost(
                     onOpenExternalImport = { navController.navigate(Screen.ExternalPlaylistImport.route) },
                     onOpenSpotifyLogin = { navController.navigate(Screen.SpotifyLogin.route) },
                     onOpenSpotifyTokenImport = { navController.navigate(Screen.SpotifyTokenImport.route) },
+                    onOpenListeningStats = { navController.navigate(Screen.ListeningStats.route) { launchSingleTop = true } },
                 )
             }
         }
@@ -492,6 +496,20 @@ fun KatMusicNavHost(
             BackAwareScreen(onBack = { navController.popBackStack() }) {
                 app.tunvio.ui.screens.wrapped.WrappedScreen(
                     onBack = { navController.popBackStack() },
+                )
+            }
+        }
+
+        composable(Screen.ListeningStats.route) {
+            BackAwareScreen(onBack = { navController.popBackStack() }) {
+                app.tunvio.ui.screens.stats.ListeningStatsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenWrapped = {
+                        navController.navigate(Screen.Wrapped.route) { launchSingleTop = true }
+                    },
+                    onOpenArtist = { name ->
+                        navController.navigate(Screen.ArtistDetail.createRoute(name))
+                    },
                 )
             }
         }

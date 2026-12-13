@@ -3,6 +3,11 @@ package app.tunvio.ui.screens.wrapped
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -11,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +37,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,7 +68,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,6 +90,8 @@ import app.tunvio.R
 import app.tunvio.data.wrapped.TimeBucket
 import app.tunvio.data.wrapped.WrappedSlide
 import app.tunvio.data.wrapped.WrappedStats
+import app.tunvio.ui.components.TunvioGlassSurface
+import app.tunvio.ui.theme.SquircleShape
 import coil.compose.AsyncImage
 import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
@@ -237,9 +249,12 @@ fun WrappedScreen(
                 SlideContent(
                     slide = slide,
                     stats = stats,
+                    username = state.username,
+                    songAccent = songAccent,
+                    artistAccent = artistAccent,
                     sharing = state.sharing,
                     onShare = {
-                        val accent = (songAccent ?: Color(0xFF7C4DFF)).toArgb()
+                        val accent = (artistAccent ?: songAccent ?: Color(0xFF7C4DFF)).toArgb()
                         viewModel.share(context, accent)
                     },
                     onReplay = { goTo(0) },
@@ -404,6 +419,9 @@ private fun formatCount(value: Long): String =
 private fun SlideContent(
     slide: WrappedSlide,
     stats: WrappedStats,
+    username: String?,
+    songAccent: Color?,
+    artistAccent: Color?,
     sharing: Boolean,
     onShare: () -> Unit,
     onReplay: () -> Unit,
@@ -416,7 +434,7 @@ private fun SlideContent(
             .padding(top = 96.dp, bottom = 40.dp),
     ) {
         when (slide) {
-            WrappedSlide.OPENER -> OpenerSlide()
+            WrappedSlide.OPENER -> OpenerSlide(username)
             WrappedSlide.MINUTES -> MinutesSlide(stats)
             WrappedSlide.TOP_SONG -> stats.topSong?.let { song ->
                 TopOneSlide(
@@ -453,40 +471,59 @@ private fun SlideContent(
             WrappedSlide.BUSIEST_DAY -> BusiestDaySlide(stats)
             WrappedSlide.ARCHETYPE -> ArchetypeSlide(stats)
             WrappedSlide.STARTING -> StartingSlide()
-            WrappedSlide.SUMMARY -> SummarySlide(stats, sharing, onShare, onReplay)
+            WrappedSlide.SUMMARY -> SummarySlide(stats, sharing, onShare, onReplay, songAccent, artistAccent)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.OpenerSlide() {
+private fun ColumnScope.OpenerSlide(username: String?) {
     Spacer(Modifier.weight(1f))
     Stagger(0) {
-        Image(
-            painter = painterResource(R.drawable.tunvio_logo),
-            contentDescription = null,
-            modifier = Modifier.size(96.dp),
-        )
+        Box(
+            Modifier.fillMaxWidth().height(300.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            RippleRings(Modifier.fillMaxSize())
+            Image(
+                painter = painterResource(R.drawable.tunvio_logo),
+                contentDescription = null,
+                modifier = Modifier.size(104.dp),
+            )
+        }
     }
-    Spacer(Modifier.height(28.dp))
+    Spacer(Modifier.height(24.dp))
     Stagger(1) { Kicker(stringResource(R.string.wrapped_opener_kicker)) }
     Spacer(Modifier.height(12.dp))
     Stagger(2) {
         Text(
-            stringResource(R.string.wrapped_opener_title),
+            if (username.isNullOrBlank()) {
+                stringResource(R.string.wrapped_buckle_up_guest)
+            } else {
+                stringResource(R.string.wrapped_buckle_up, username)
+            },
             color = Color.White,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 56.sp,
-            lineHeight = 60.sp,
+            fontSize = 52.sp,
+            lineHeight = 56.sp,
         )
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(14.dp))
     Stagger(3) {
+        Column {
+        Text(
+            stringResource(R.string.wrapped_opener_title),
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.headlineSmall,
+        )
         Text(
             stringResource(R.string.wrapped_opener_subtitle),
             color = MutedWhite,
             style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 6.dp),
         )
+        }
     }
     Spacer(Modifier.weight(1f))
     Stagger(4) {
@@ -495,6 +532,43 @@ private fun ColumnScope.OpenerSlide() {
             color = MutedWhite,
             style = MaterialTheme.typography.labelLarge,
         )
+    }
+}
+
+/** Lightweight concentric ripple rings: one canvas, no blur stacks. */
+@Composable
+private fun RippleRings(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "wrappedRipples")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2_800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wrappedRipplePhase",
+    )
+    Canvas(modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val maxRadius = minOf(size.width, size.height) * 0.52f
+        repeat(6) { index ->
+            val fraction = (phase + index / 6f) % 1f
+            drawCircle(
+                color = Color.White.copy(alpha = (1f - fraction) * 0.34f),
+                radius = maxRadius * fraction,
+                center = center,
+                style = Stroke(width = 3f),
+            )
+        }
+        // Static inner rings keep the mark grounded between pulses.
+        listOf(0.30f, 0.46f, 0.62f).forEach { fraction ->
+            drawCircle(
+                color = Color.White.copy(alpha = 0.16f),
+                radius = maxRadius * fraction,
+                center = center,
+                style = Stroke(width = 2f),
+            )
+        }
     }
 }
 
@@ -886,74 +960,162 @@ private fun ColumnScope.SummarySlide(
     sharing: Boolean,
     onShare: () -> Unit,
     onReplay: () -> Unit,
+    songAccent: Color?,
+    artistAccent: Color?,
 ) {
-    Stagger(0) {
-        Text(
-            stringResource(R.string.wrapped_title),
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 38.sp,
-        )
-    }
-    Spacer(Modifier.height(24.dp))
-    Stagger(1) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = Color.White.copy(alpha = 0.12f),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.tunvio_logo),
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp),
-                    )
-                    Spacer(Modifier.size(10.dp))
-                    Text(
-                        stringResource(R.string.wrapped_opener_kicker),
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                SummaryRow(
-                    stringResource(R.string.wrapped_summary_minutes),
-                    formatCount(stats.totalMinutes),
-                )
-                stats.topSong?.let {
-                    SummaryRow(
-                        stringResource(R.string.wrapped_summary_top_song),
-                        "${it.title} — ${it.artist}",
-                    )
-                }
-                stats.topArtist?.let {
-                    SummaryRow(stringResource(R.string.wrapped_summary_top_artist), it.name)
-                }
-                SummaryRow(
-                    stringResource(R.string.wrapped_summary_personality),
-                    stringResource(stats.archetype.nameRes()),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    SummaryRow(
-                        stringResource(R.string.wrapped_summary_songs),
-                        formatCount(stats.uniqueSongs.toLong()),
-                    )
-                    SummaryRow(
-                        stringResource(R.string.wrapped_summary_artists),
-                        formatCount(stats.uniqueArtists.toLong()),
-                    )
-                    if (stats.likedSongs > 0) {
-                        SummaryRow(
-                            stringResource(R.string.wrapped_summary_liked),
-                            formatCount(stats.likedSongs.toLong()),
+    val swirlA = artistAccent ?: Color(0xFF7C4DFF)
+    val swirlB = songAccent ?: Color(0xFF00BFA5)
+    Column(
+        Modifier.weight(1f).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Stagger(0) {
+            Text(
+                stringResource(R.string.wrapped_title),
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 38.sp,
+            )
+        }
+        Stagger(1) {
+            TunvioGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = SquircleShape(28.dp),
+                tintColor = swirlA,
+            ) {
+                Box(
+                    Modifier.background(
+                        Brush.linearGradient(
+                            listOf(
+                                swirlA.copy(alpha = 0.52f),
+                                swirlB.copy(alpha = 0.30f),
+                                Ink.copy(alpha = 0.18f),
+                            ),
+                        ),
+                    ),
+                ) {
+                    Canvas(Modifier.matchParentSize()) {
+                        val center = Offset(size.width * 0.5f, size.height * 0.20f)
+                        listOf(0.18f, 0.30f, 0.44f, 0.60f).forEachIndexed { index, fraction ->
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.13f - index * 0.02f),
+                                radius = size.width * fraction,
+                                center = center,
+                                style = Stroke(width = 18f),
+                            )
+                        }
+                    }
+                    Column(
+                        Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.tunvio_logo),
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(Modifier.size(10.dp))
+                            Text(
+                                stringResource(R.string.wrapped_opener_kicker).uppercase(Locale.ROOT),
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.5.sp,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Box(
+                            Modifier.size(148.dp).clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .padding(4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val artistArt = stats.topArtist?.artworkUrl
+                            if (!artistArt.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = artistArt,
+                                    contentDescription = stats.topArtist?.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.MusicNote,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(56.dp),
+                                )
+                            }
+                        }
+                        stats.topArtist?.let { artist ->
+                            Text(
+                                artist.name,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            SummaryList(
+                                title = stringResource(R.string.wrapped_summary_top_artists),
+                                rows = stats.topArtists.map { it.name },
+                                modifier = Modifier.weight(1f),
+                            )
+                            SummaryList(
+                                title = stringResource(R.string.wrapped_summary_top_songs),
+                                rows = stats.topSongs.map { it.title },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            SummaryRow(
+                                stringResource(R.string.wrapped_summary_minutes),
+                                formatCount(stats.totalMinutes),
+                                Modifier.weight(1f),
+                            )
+                            SummaryRow(
+                                stringResource(R.string.wrapped_summary_personality),
+                                stringResource(stats.archetype.nameRes()),
+                                Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            buildString {
+                                append(formatCount(stats.uniqueSongs.toLong()))
+                                append(" ")
+                                append(stringResource(R.string.wrapped_summary_songs).lowercase(Locale.ROOT))
+                                append("  ·  ")
+                                append(formatCount(stats.uniqueArtists.toLong()))
+                                append(" ")
+                                append(stringResource(R.string.wrapped_summary_artists).lowercase(Locale.ROOT))
+                                if (stats.likedSongs > 0) {
+                                    append("  ·  ")
+                                    append(formatCount(stats.likedSongs.toLong()))
+                                    append(" ")
+                                    append(stringResource(R.string.wrapped_summary_liked).lowercase(Locale.ROOT))
+                                }
+                            },
+                            color = MutedWhite,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
             }
         }
     }
-    Spacer(Modifier.weight(1f))
+    Spacer(Modifier.height(16.dp))
     Stagger(2) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
@@ -994,19 +1156,55 @@ private fun ColumnScope.SummarySlide(
 }
 
 @Composable
-private fun SummaryRow(label: String, value: String) {
-    Column {
+private fun SummaryList(title: String, rows: List<String>, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Text(
-            label.uppercase(Locale.ROOT),
-            color = MutedWhite,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp,
-            style = MaterialTheme.typography.labelSmall,
+            title,
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (rows.isEmpty()) {
+            Text("—", color = MutedWhite, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            rows.take(5).forEachIndexed { index, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${index + 1}",
+                        color = MutedWhite,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        row,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryRow(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(
+            label,
+            color = Color.White,
+            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             value,
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
+            color = MutedWhite,
+            fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.titleLarge,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

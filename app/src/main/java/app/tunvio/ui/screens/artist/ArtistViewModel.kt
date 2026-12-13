@@ -103,7 +103,12 @@ class ArtistViewModel @Inject constructor(
     fun playAll(startIndex: Int = 0) {
         val state = _uiState.value as? ArtistUiState.Success ?: return
         val songs = state.data.topSongs
-        if (songs.isNotEmpty()) {
+        if (songs.isEmpty()) return
+        // Header play/pause must resume/pause this artist's queue, not
+        // restart it. Track-row taps pass a real index and still jump.
+        if (startIndex == 0 && musicPlayer.state.value.sourceLabel == state.data.name) {
+            musicPlayer.togglePlayPause()
+        } else {
             musicPlayer.playQueue(songs, startIndex.coerceIn(0, songs.lastIndex), sourceLabel = state.data.name)
         }
     }
@@ -111,9 +116,16 @@ class ArtistViewModel @Inject constructor(
     fun playShuffle() {
         val state = _uiState.value as? ArtistUiState.Success ?: return
         val songs = state.data.topSongs
-        if (songs.isNotEmpty()) {
-            val shuffled = songs.shuffled()
-            musicPlayer.playQueue(shuffled, 0, sourceLabel = state.data.name)
+        if (songs.isEmpty()) return
+        if (musicPlayer.state.value.sourceLabel == state.data.name) {
+            musicPlayer.toggleShuffle()
+        } else {
+            musicPlayer.playQueue(
+                songs,
+                songs.indices.random(),
+                sourceLabel = state.data.name,
+                startShuffled = true,
+            )
         }
     }
 

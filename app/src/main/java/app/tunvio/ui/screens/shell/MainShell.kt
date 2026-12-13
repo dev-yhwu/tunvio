@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
@@ -190,9 +191,9 @@ class MainShellViewModel @Inject constructor(
 
 private enum class MainTab(val labelRes: Int) {
     FEED(app.tunvio.R.string.nav_feed),
-    STATS(app.tunvio.R.string.nav_stats),
-    LIBRARY(app.tunvio.R.string.nav_library),
     SEARCH(app.tunvio.R.string.nav_search),
+    LIBRARY(app.tunvio.R.string.nav_library),
+    STATS(app.tunvio.R.string.nav_stats),
 }
 
 /** Shared with any screen hosted inside [MainShell] so their scrolling
@@ -242,6 +243,7 @@ fun MainShell(
     onOpenListenTogether: () -> Unit = {},
     onOpenAutoPicks: () -> Unit = {},
     onOpenWrapped: () -> Unit = {},
+    onOpenListeningStats: () -> Unit = {},
     onOpenStats: () -> Unit = {},
     onOpenSearchResultArtist: (String, String?) -> Unit = { _, _ -> },
     onOpenSearchResultAlbum: (String, String, String?) -> Unit = { _, _, _ -> },
@@ -324,6 +326,7 @@ fun MainShell(
                         onOpenListenTogether = onOpenListenTogether,
                         onOpenAutoPicks = onOpenAutoPicks,
                         onOpenWrapped = onOpenWrapped,
+                        onOpenListeningStats = onOpenListeningStats,
                         onOpenPodcasts = onOpenPodcasts,
                         onOpenPodcastShow = onOpenPodcastShow,
                         feedTapEvents = feedTapEvents,
@@ -343,11 +346,13 @@ fun MainShell(
                         onScrollToTopChanged = { isStatsScrolledToTop = it },
                     )
                     MainTab.LIBRARY -> PlaylistScreen(
+                        onOpenSettings = onOpenSettings,
                         onOpenPlaylist = onOpenPlaylist,
                         onOpenGenerator = onOpenGenerator,
                         onOpenDownloads = onOpenDownloads,
                         onOpenAutoPicks = onOpenAutoPicks,
                         onOpenWrapped = onOpenWrapped,
+                        onOpenListeningStats = onOpenListeningStats,
                         onOpenStats = {
                             val statsIndex = tabs.indexOf(MainTab.STATS)
                             if (selectedTabIndex != statsIndex) selectedTabIndex = statsIndex
@@ -357,6 +362,7 @@ fun MainShell(
                     )
                     MainTab.SEARCH -> app.tunvio.ui.screens.search.SearchScreen(
                         showBackButton = false,
+                        onOpenSettings = onOpenSettings,
                         onOpenArtist = onOpenSearchResultArtist,
                         onOpenAlbum = onOpenSearchResultAlbum,
                         onOpenPlaylist = onOpenSearchResultPlaylist,
@@ -673,6 +679,6 @@ private fun FloatingNavItem(
 private fun MainTab.icon(): ImageVector = when (this) {
     MainTab.FEED -> Icons.Filled.Home
     MainTab.STATS -> Icons.Filled.BarChart
-    MainTab.LIBRARY -> Icons.AutoMirrored.Filled.QueueMusic
+    MainTab.LIBRARY -> Icons.Filled.LibraryMusic
     MainTab.SEARCH -> Icons.Filled.Search
 }

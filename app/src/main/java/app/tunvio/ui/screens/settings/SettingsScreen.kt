@@ -92,6 +92,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import app.tunvio.util.BatteryOptimizationHelper
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDownload
@@ -478,6 +479,7 @@ fun SettingsScreen(
     onOpenExternalImport: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
     onOpenSpotifyTokenImport: () -> Unit = {},
+    onOpenListeningStats: () -> Unit = {},
     accountUsername: String? = null,
     onOpenAccount: () -> Unit = {},
     onSignOutAccount: () -> Unit = {},
@@ -746,6 +748,14 @@ fun SettingsScreen(
                                         null
                                     },
                                     onAction = if (accountUsername != null) onSignOutAccount else null,
+                                )
+                                KeySettingCard(
+                                    icon = Icons.Filled.BarChart,
+                                    iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    title = "Listening stats",
+                                    subtitle = "This week: minutes, top song, top artist and insights",
+                                    onClick = onOpenListeningStats,
                                 )
                             }
                         }
@@ -3658,6 +3668,9 @@ private fun SettingsActionCard(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
             Icon(
                 Icons.Filled.ChevronRight,

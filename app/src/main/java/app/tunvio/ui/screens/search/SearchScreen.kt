@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
@@ -100,6 +101,7 @@ import app.tunvio.ui.components.TrackMenuTarget
 import app.tunvio.ui.components.TrackMiniTrayData
 import app.tunvio.ui.components.TrackMiniTraySheet
 import app.tunvio.ui.screens.shell.FloatingNavDefaults
+import app.tunvio.ui.components.TunvioGlassSurface
 import app.tunvio.ui.components.safeHorizontalContentPadding
 import app.tunvio.ui.components.adaptiveContentWidth
 
@@ -133,6 +135,7 @@ fun SearchScreen(
     onOpenArtist: (name: String, browseId: String?) -> Unit = { _, _ -> },
     onOpenAlbum: (title: String, artist: String, browseId: String?) -> Unit = { _, _, _ -> },
     onOpenPlaylist: (playlistId: String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -176,6 +179,20 @@ fun SearchScreen(
                     .padding(horizontal = 16.dp)
                     .padding(top = 6.dp, bottom = 10.dp),
             ) {
+                if (!showBackButton) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Search",
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HeaderActionIcon(Icons.Filled.Settings, "Settings", onOpenSettings)
+                    }
+                }
                 // Top Search Input Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -288,13 +305,16 @@ fun SearchScreen(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-
-                // Modern Segmented Filter Pills
-                SearchFilterPills(
-                    selectedTab = state.tab,
-                    onTabSelected = viewModel::setTab,
-                )
+                // Filter pills appear once there's a query (or a
+                // non-default tab is active) — Spotify pattern: type
+                // first, then narrow.
+                if (state.query.isNotBlank() || state.tab != SearchTab.TRACKS) {
+                    Spacer(Modifier.height(10.dp))
+                    SearchFilterPills(
+                        selectedTab = state.tab,
+                        onTabSelected = viewModel::setTab,
+                    )
+                }
             }
         }
 
@@ -436,30 +456,54 @@ fun SearchScreen(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        stringResource(R.string.search_explore),
+                                        "Browse all",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    EXPLORE_GENRES.forEach { genre ->
-                                        AssistChip(
-                                            onClick = {
-                                                focusManager.clearFocus()
-                                                viewModel.executeSearch(genre)
-                                            },
-                                            label = { Text(genre, style = MaterialTheme.typography.labelLarge) },
-                                            colors = AssistChipDefaults.assistChipColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                                labelColor = MaterialTheme.colorScheme.onSurface,
-                                            ),
-                                            shape = RoundedCornerShape(12.dp),
-                                        )
+                                val browseTints = listOf(
+                                    Color(0xFFD500F9), Color(0xFF2979FF), Color(0xFF00BFA5),
+                                    Color(0xFFFF8A00), Color(0xFF7C4DFF), Color(0xFF00C853),
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    EXPLORE_GENRES.chunked(2).forEachIndexed { rowIndex, row ->
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            row.forEachIndexed { columnIndex, genre ->
+                                                val tint = browseTints[(rowIndex * 2 + columnIndex) % browseTints.size]
+                                                TunvioGlassSurface(
+                                                    modifier = Modifier.weight(1f).height(92.dp),
+                                                    tintColor = tint,
+                                                    onClick = {
+                                                        focusManager.clearFocus()
+                                                        viewModel.executeSearch(genre)
+                                                    },
+                                                ) {
+                                                    Box(
+                                                        Modifier.fillMaxSize().background(
+                                                            Brush.linearGradient(
+                                                                listOf(tint.copy(alpha = 0.42f), Color.Transparent),
+                                                            ),
+                                                        ),
+                                                    ) {
+                                                        Text(
+                                                            genre,
+                                                            style = MaterialTheme.typography.titleMedium,
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            modifier = Modifier.padding(14.dp),
+                                                        )
+                                                        Icon(
+                                                            Icons.Filled.MusicNote,
+                                                            contentDescription = null,
+                                                            tint = Color.White.copy(alpha = 0.72f),
+                                                            modifier = Modifier.align(Alignment.BottomEnd)
+                                                                .padding(12.dp).size(34.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -736,6 +780,9 @@ private fun TopResultCard(
                 }
             }
             Spacer(Modifier.width(8.dp))
+            if (tab != SearchTab.PLAYLISTS && tab != SearchTab.USERS) {
+                app.tunvio.ui.components.OverflowMenuButton(onClick = onMenu)
+            }
             FilledIconButton(
                 onClick = onPlay,
                 shape = CircleShape,
@@ -746,8 +793,9 @@ private fun TopResultCard(
                 modifier = Modifier.size(46.dp),
             ) {
                 Icon(
-                    if (tab == SearchTab.PLAYLISTS) Icons.AutoMirrored.Filled.ArrowForward else Icons.Filled.PlayArrow,
-                    contentDescription = if (tab == SearchTab.PLAYLISTS) "Open playlist" else "Play top result",
+                    if (tab == SearchTab.TRACKS || tab == SearchTab.PODCASTS) Icons.Filled.PlayArrow
+                    else Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = if (tab == SearchTab.TRACKS || tab == SearchTab.PODCASTS) "Play top result" else "Open top result",
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(26.dp),
                 )
@@ -946,11 +994,11 @@ private fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             val subtitle = when (tab) {
-                SearchTab.TRACKS -> listOfNotNull(item.artist, item.subtitle).joinToString(" \u00b7 ")
-                SearchTab.PODCASTS -> listOfNotNull(item.artist, item.subtitle).distinct().joinToString(" \u00b7 ")
-                SearchTab.ALBUMS -> item.subtitle ?: item.artist.orEmpty()
-                SearchTab.PLAYLISTS -> item.subtitle.orEmpty()
-                SearchTab.ARTISTS -> item.subtitle.orEmpty()
+                SearchTab.TRACKS -> listOfNotNull("Song", item.artist).joinToString(" \u00b7 ")
+                SearchTab.PODCASTS -> listOfNotNull("Podcast", item.artist).distinct().joinToString(" \u00b7 ")
+                SearchTab.ALBUMS -> listOfNotNull("Album", item.artist).joinToString(" \u00b7 ")
+                SearchTab.PLAYLISTS -> listOfNotNull("Playlist", item.subtitle).joinToString(" \u00b7 ")
+                SearchTab.ARTISTS -> "Artist"
                 SearchTab.USERS -> listOfNotNull(item.artist, item.listeners?.let { "$it scrobbles" }).joinToString(" \u00b7 ")
             }
             if (subtitle.isNotBlank()) {
@@ -978,10 +1026,10 @@ private fun SearchFilterPills(
 ) {
     val tabs = listOf(
         SearchTab.TRACKS to R.string.search_tab_tracks,
-        SearchTab.PODCASTS to R.string.search_tab_podcasts,
         SearchTab.ARTISTS to R.string.search_tab_artists,
         SearchTab.ALBUMS to R.string.search_tab_albums,
         SearchTab.PLAYLISTS to R.string.search_tab_playlists,
+        SearchTab.PODCASTS to R.string.search_tab_podcasts,
         SearchTab.USERS to R.string.search_tab_users,
     )
     Row(

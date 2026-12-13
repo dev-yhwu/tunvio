@@ -48,7 +48,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.tunvio.ui.components.EdgeToEdgeDialogWindow
@@ -179,8 +178,9 @@ fun ArtistDetailScreen(
             }
             is ArtistUiState.Success -> {
                 val data = state.data
+                val isArtistSource = playbackState.sourceLabel == data.name
                 val isArtistPlaying = playbackState.isPlaying &&
-                    (playbackState.sourceLabel == data.name || playbackState.current?.artist.equals(data.name, ignoreCase = true))
+                    (isArtistSource || playbackState.current?.artist.equals(data.name, ignoreCase = true))
 
                 LazyColumn(
                     state = listState,
@@ -358,29 +358,16 @@ fun ArtistDetailScreen(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        Icons.Filled.Verified,
-                                        contentDescription = stringResource(R.string.art_verified_cd),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(26.dp),
-                                    )
                                 }
 
-                                if (!data.subscribers.isNullOrBlank() || !data.monthlyListeners.isNullOrBlank()) {
+                                val artistStat = data.monthlyListeners ?: data.subscribers
+                                if (!artistStat.isNullOrBlank()) {
                                     Spacer(Modifier.height(6.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = Color.White.copy(alpha = 0.18f),
-                                    ) {
-                                        Text(
-                                            text = data.subscribers ?: data.monthlyListeners.orEmpty(),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                        )
-                                    }
+                                    Text(
+                                        text = artistStat,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White.copy(alpha = 0.82f),
+                                    )
                                 }
                             }
                         }
@@ -408,7 +395,11 @@ fun ArtistDetailScreen(
                                     enabled = data.topSongs.isNotEmpty(),
                                     shape = CircleShape,
                                     colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        containerColor = if (isArtistSource && playbackState.shuffleEnabled) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        },
                                     ),
                                     modifier = Modifier.size(48.dp),
                                 ) {
@@ -420,23 +411,32 @@ fun ArtistDetailScreen(
                                     )
                                 }
 
-                                FilledTonalIconButton(
+                                Surface(
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         viewModel.startArtistMix()
                                     },
                                     shape = CircleShape,
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    ),
-                                    modifier = Modifier.size(48.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 ) {
-                                    Icon(
-                                        Icons.Filled.Radio,
-                                        contentDescription = stringResource(R.string.art_radio_cd),
-                                        modifier = Modifier.size(22.dp),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
+                                    Row(
+                                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Radio,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            stringResource(R.string.art_radio_label),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
 
@@ -466,6 +466,282 @@ fun ArtistDetailScreen(
                     }
 
 
+                    // 3. Top Songs Section Header
+                    if (data.topSongs.isNotEmpty()) {
+                        val initialDisplayLimit = 5
+                        val visibleSongs = if (showAllSongs || data.topSongs.size <= initialDisplayLimit) {
+                            data.topSongs
+                        } else {
+                            data.topSongs.take(initialDisplayLimit)
+                        }
+
+                        item(key = "top_songs_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp)
+                                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.art_popular),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        // Top Songs List
+                        itemsIndexed(
+                            visibleSongs,
+                            key = { index, track -> "${track.videoId ?: track.title}_$index" },
+                            contentType = { _, _ -> "artist_top_song" },
+                        ) { index, track ->
+                            val isPlayingThis = playbackState.isPlaying &&
+                                playbackState.current?.title.equals(track.title, ignoreCase = true) &&
+                                playbackState.current?.artist.equals(track.artist, ignoreCase = true)
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isPlayingThis) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                else Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp)
+                                    .padding(horizontal = 20.dp)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        val fullIndex = data.topSongs.indexOf(track).takeIf { it >= 0 } ?: index
+                                        viewModel.playAll(startIndex = fullIndex)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${index + 1}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(24.dp),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ArtworkImage(
+                                            name = track.title,
+                                            artist = app.tunvio.util.ArtistHelper.primaryArtist(track.artist),
+                                            embeddedUrl = track.artworkUrl,
+                                            fallbackIcon = Icons.Filled.MusicNote,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        if (isPlayingThis) {
+                                            PlayingWaveBars(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(2.dp)
+                                                    .size(24.dp, 18.dp),
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(Modifier.width(14.dp))
+
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isPlayingThis) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isPlayingThis) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = app.tunvio.util.ArtistHelper.primaryArtist(track.artist).ifBlank { app.tunvio.util.ArtistHelper.primaryArtist(data.name) },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedTrackMenu = track
+                                        },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            contentDescription = stringResource(R.string.dl_options_cd),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (data.topSongs.size > initialDisplayLimit) {
+                            item(key = "top_songs_toggle_button") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .adaptiveContentWidth(maxWidth = 860.dp)
+                                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Start,
+                                ) {
+                                    Surface(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            showAllSongs = !showAllSongs
+                                        },
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = Color.Transparent,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = if (showAllSongs) stringResource(R.string.art_show_less_songs) else stringResource(R.string.art_show_all_songs),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Icon(
+                                                imageVector = if (showAllSongs) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Albums Carousel
+                    if (data.albums.isNotEmpty()) {
+                        item(key = "albums_header") {
+                            Text(
+                                text = stringResource(R.string.art_albums),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp)
+                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                            )
+                        }
+
+                        item(key = "albums_row") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp),
+                            ) {
+                                items(data.albums, key = { it.browseId.ifBlank { it.title } }) { album ->
+                                    ArtistAlbumCard(
+                                        item = album,
+                                        onClick = {
+                                            onOpenAlbum(album.title, app.tunvio.util.ArtistHelper.primaryArtist(data.name), album.browseId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Singles & EPs Carousel
+                    if (data.singles.isNotEmpty()) {
+                        item(key = "singles_header") {
+                            Text(
+                                text = stringResource(R.string.art_singles_eps),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp)
+                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                            )
+                        }
+
+                        item(key = "singles_row") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp),
+                            ) {
+                                items(data.singles, key = { it.browseId.ifBlank { it.title } }) { single ->
+                                    ArtistAlbumCard(
+                                        item = single,
+                                        onClick = {
+                                            onOpenAlbum(single.title, app.tunvio.util.ArtistHelper.primaryArtist(data.name), single.browseId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 6. Similar Artists Carousel
+                    if (data.similarArtists.isNotEmpty()) {
+                        item(key = "similar_artists_header") {
+                            Text(
+                                text = stringResource(R.string.art_fans_like),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp)
+                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                            )
+                        }
+
+                        item(key = "similar_artists_row") {
+                            val individualArtists = remember(data.similarArtists) {
+                                data.similarArtists.flatMap { item ->
+                                    val split = app.tunvio.util.ArtistHelper.splitArtists(item.name)
+                                    if (split.size <= 1) listOf(item)
+                                    else split.map { singleName ->
+                                        item.copy(name = singleName, browseId = "")
+                                    }
+                                }.distinctBy { it.name.lowercase().trim() }
+                            }
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .adaptiveContentWidth(maxWidth = 860.dp),
+                            ) {
+                                items(individualArtists, key = { it.browseId.ifBlank { it.name } }) { artist ->
+                                    SimilarArtistCard(
+                                        artist = artist,
+                                        onClick = {
+                                            onOpenArtist(app.tunvio.util.ArtistHelper.primaryArtist(artist.name), artist.browseId)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     // 2. Genre Tags & Bio
                     if (data.tags.isNotEmpty() || !data.bio.isNullOrBlank()) {
                         item(key = "artist_tags_bio") {
@@ -540,276 +816,6 @@ fun ArtistDetailScreen(
                         }
                     }
 
-                    // 3. Top Songs Section Header
-                    if (data.topSongs.isNotEmpty()) {
-                        val initialDisplayLimit = 10
-                        val visibleSongs = if (showAllSongs || data.topSongs.size <= initialDisplayLimit) {
-                            data.topSongs
-                        } else {
-                            data.topSongs.take(initialDisplayLimit)
-                        }
-
-                        item(key = "top_songs_header") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp)
-                                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Songs",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-
-                        // Top Songs List
-                        itemsIndexed(
-                            visibleSongs,
-                            key = { index, track -> "${track.videoId ?: track.title}_$index" },
-                            contentType = { _, _ -> "artist_top_song" },
-                        ) { index, track ->
-                            val isPlayingThis = playbackState.isPlaying &&
-                                playbackState.current?.title.equals(track.title, ignoreCase = true) &&
-                                playbackState.current?.artist.equals(track.artist, ignoreCase = true)
-
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isPlayingThis) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp)
-                                    .padding(horizontal = 20.dp)
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        val fullIndex = data.topSongs.indexOf(track).takeIf { it >= 0 } ?: index
-                                        viewModel.playAll(startIndex = fullIndex)
-                                    },
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    // Track number / Artwork
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(12.dp)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        ArtworkImage(
-                                            name = track.title,
-                                            artist = app.tunvio.util.ArtistHelper.primaryArtist(track.artist),
-                                            embeddedUrl = track.artworkUrl,
-                                            fallbackIcon = Icons.Filled.MusicNote,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                        if (isPlayingThis) {
-                                            PlayingWaveBars(
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(2.dp)
-                                                    .size(24.dp, 18.dp),
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(Modifier.width(14.dp))
-
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = track.title,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (isPlayingThis) FontWeight.Bold else FontWeight.SemiBold,
-                                            color = if (isPlayingThis) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = track.album ?: app.tunvio.util.ArtistHelper.primaryArtist(track.artist).ifBlank { app.tunvio.util.ArtistHelper.primaryArtist(data.name) },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            selectedTrackMenu = track
-                                        },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.MoreVert,
-                                            contentDescription = stringResource(R.string.dl_options_cd),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (data.topSongs.size > initialDisplayLimit) {
-                            item(key = "top_songs_toggle_button") {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .adaptiveContentWidth(maxWidth = 860.dp)
-                                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    Surface(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            showAllSongs = !showAllSongs
-                                        },
-                                        shape = RoundedCornerShape(24.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = if (showAllSongs) stringResource(R.string.art_show_less_songs) else stringResource(R.string.art_show_all_songs),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            Icon(
-                                                imageVector = if (showAllSongs) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Albums Carousel
-                    if (data.albums.isNotEmpty()) {
-                        item(key = "albums_header") {
-                            Text(
-                                text = stringResource(R.string.art_albums),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp)
-                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp),
-                            )
-                        }
-
-                        item(key = "albums_row") {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp),
-                            ) {
-                                items(data.albums, key = { it.browseId.ifBlank { it.title } }) { album ->
-                                    ArtistAlbumCard(
-                                        item = album,
-                                        onClick = {
-                                            onOpenAlbum(album.title, app.tunvio.util.ArtistHelper.primaryArtist(data.name), album.browseId)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 5. Singles & EPs Carousel
-                    if (data.singles.isNotEmpty()) {
-                        item(key = "singles_header") {
-                            Text(
-                                text = "Singles & EPs",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp)
-                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp),
-                            )
-                        }
-
-                        item(key = "singles_row") {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp),
-                            ) {
-                                items(data.singles, key = { it.browseId.ifBlank { it.title } }) { single ->
-                                    ArtistAlbumCard(
-                                        item = single,
-                                        onClick = {
-                                            onOpenAlbum(single.title, app.tunvio.util.ArtistHelper.primaryArtist(data.name), single.browseId)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 6. Similar Artists Carousel
-                    if (data.similarArtists.isNotEmpty()) {
-                        item(key = "similar_artists_header") {
-                            Text(
-                                text = stringResource(R.string.art_fans_like),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp)
-                                    .padding(start = 20.dp, end = 20.dp, top = 10.dp),
-                            )
-                        }
-
-                        item(key = "similar_artists_row") {
-                            val individualArtists = remember(data.similarArtists) {
-                                data.similarArtists.flatMap { item ->
-                                    val split = app.tunvio.util.ArtistHelper.splitArtists(item.name)
-                                    if (split.size <= 1) listOf(item)
-                                    else split.map { singleName ->
-                                        item.copy(name = singleName, browseId = "")
-                                    }
-                                }.distinctBy { it.name.lowercase().trim() }
-                            }
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .adaptiveContentWidth(maxWidth = 860.dp),
-                            ) {
-                                items(individualArtists, key = { it.browseId.ifBlank { it.name } }) { artist ->
-                                    SimilarArtistCard(
-                                        artist = artist,
-                                        onClick = {
-                                            onOpenArtist(app.tunvio.util.ArtistHelper.primaryArtist(artist.name), artist.browseId)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1011,15 +1017,8 @@ fun ArtistDetailScreen(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        Icons.Filled.Verified,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
                                 }
-                                val stats = artistData?.subscribers ?: artistData?.monthlyListeners
+                                val stats = artistData?.monthlyListeners ?: artistData?.subscribers
                                 if (!stats.isNullOrBlank()) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
@@ -1120,23 +1119,6 @@ private fun ArtistAlbumCard(
                     fallbackIcon = Icons.Filled.Album,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (!item.year.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.Black.copy(alpha = 0.65f),
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp),
-                    ) {
-                        Text(
-                            text = item.year,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
-                }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -1149,11 +1131,14 @@ private fun ArtistAlbumCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = when (item.type) {
-                    "Single" -> stringResource(R.string.art_type_single)
-                    "EP" -> stringResource(R.string.art_type_ep)
-                    else -> stringResource(R.string.art_type_album)
-                },
+                text = listOfNotNull(
+                    item.year?.takeIf(String::isNotBlank),
+                    when (item.type) {
+                        "Single" -> stringResource(R.string.art_type_single)
+                        "EP" -> stringResource(R.string.art_type_ep)
+                        else -> stringResource(R.string.art_type_album)
+                    },
+                ).joinToString(" • "),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

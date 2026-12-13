@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ExpandMore
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
@@ -151,6 +153,7 @@ import app.tunvio.data.music.HomeShelfItem
 import app.tunvio.playback.PlayableTrack
 import app.tunvio.ui.components.ArtworkImage
 import app.tunvio.ui.components.ScreenHeader
+import app.tunvio.ui.components.TunvioGlassSurface
 import app.tunvio.ui.components.HeaderActionIcon
 import app.tunvio.ui.components.TrackContextMenuSheet
 import app.tunvio.ui.components.TrackMiniTrayData
@@ -167,7 +170,10 @@ import app.tunvio.ui.screens.player.LocalMusicPlayer
 import app.tunvio.ui.screens.player.PlayingWaveBars
 import app.tunvio.ui.screens.shell.FloatingNavDefaults
 import app.tunvio.ui.screens.podcast.PodcastShowRow
+import app.tunvio.ui.theme.SquircleShape
 
+
+private enum class HomeBaseFilter { ALL, MUSIC, PODCASTS }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -183,6 +189,7 @@ fun FeedScreen(
     onOpenListenTogether: () -> Unit = {},
     onOpenAutoPicks: () -> Unit = {},
     onOpenWrapped: () -> Unit = {},
+    onOpenListeningStats: () -> Unit = {},
     onScrollToTopChanged: (Boolean) -> Unit = {},
     onOpenFriendProfile: (username: String, displayName: String?, avatarUrl: String?) -> Unit = { _, _, _ -> },
     onOpenNewReleases: () -> Unit = {},
@@ -190,10 +197,14 @@ fun FeedScreen(
     onOpenPodcastShow: (String) -> Unit = {},
     feedTapEvents: SharedFlow<Unit>? = null,
     viewModel: FeedViewModel = hiltViewModel(),
+    autoPicksViewModel: app.tunvio.ui.screens.autopicks.AutoPicksViewModel = hiltViewModel(),
     artistAlbumNavigator: ArtistAlbumNavigator = hiltViewModel<ArtistAlbumNavBridgeFeed>().navigator,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    BackHandler(enabled = state.selectedChip != null) {
+    val autoPicksState by autoPicksViewModel.state.collectAsStateWithLifecycle()
+    var baseFilter by remember { mutableStateOf(HomeBaseFilter.ALL) }
+    BackHandler(enabled = state.selectedChip != null || baseFilter == HomeBaseFilter.MUSIC) {
+        baseFilter = HomeBaseFilter.ALL
         viewModel.selectChip(null)
     }
     val discoveryTracks by viewModel.discoveryTracks.collectAsStateWithLifecycle()
@@ -270,6 +281,7 @@ fun FeedScreen(
                 FeedTapAction.DeselectChipAndRefresh -> {
                     lastFeedTapMillis = now
                     isFeedTapRefreshing = true
+                    baseFilter = HomeBaseFilter.ALL
                     viewModel.selectChip(null)
                     listState.animateScrollToItem(0)
                     viewModel.refresh()
@@ -423,6 +435,15 @@ fun FeedScreen(
                                 contentPadding = itemPadding,
                             )
                             DropdownMenuItem(
+                                text = { Text("Listening stats", style = MaterialTheme.typography.titleMedium) },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.BarChart, contentDescription = null, modifier = Modifier.size(24.dp))
+                                },
+                                onClick = { headerMenuExpanded = false; onOpenListeningStats() },
+                                contentPadding = itemPadding,
+                            )
+                            androidx.compose.material3.HorizontalDivider()
+                            DropdownMenuItem(
                                 text = { Text("Settings", style = MaterialTheme.typography.titleMedium) },
                                 leadingIcon = {
                                     Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(24.dp))
@@ -435,17 +456,48 @@ fun FeedScreen(
                 },
             )
 
-            // Pinned YTM chip row under the app bar — stays visible while the
-            // feed scrolls beneath it. Rendered only when chips exist; its
-            // loading/filtering/selection behaviour is unchanged.
-            if (state.homeChips.isNotEmpty()) {
-                PinnedChipsBar(
-                    chips = state.homeChips,
-                    selectedChip = state.selectedChip,
-                    onChipClick = viewModel::onHomeChipSelected,
-                    transparentBackground = isPodcastsActive,
-                )
-            }
+            // Spotify-familiar base filters first (All / Music /
+            // Podcasts), Tunvio mood chips after them. Every chip does
+            // real filtering: Music hides podcast shelves, Podcasts
+            // selects the existing Podcasts home chip, All clears both.
+            HomeBaseFilterBar(
+                selected = when {
+                    isPodcastsActive -> HomeBaseFilter.PODCASTS
+                    baseFilter == HomeBaseFilter.MUSIC && state.selectedChip == null -> HomeBaseFilter.MUSIC
+                    else -> HomeBaseFilter.ALL
+                },
+                showPodcasts = podcastsEnabled,
+                moodChips = state.homeChips.filterNot {
+                    it.title.equals("Podcasts", ignoreCase = true)
+                },
+                selectedMoodChip = state.selectedChip?.takeUnless {
+                    it.title.equals("Podcasts", ignoreCase = true)
+                },
+                onBaseFilter = { filter ->
+                    when (filter) {
+                        HomeBaseFilter.ALL -> {
+                            baseFilter = HomeBaseFilter.ALL
+                            viewModel.selectChip(null)
+                        }
+                        HomeBaseFilter.MUSIC -> {
+                            baseFilter = HomeBaseFilter.MUSIC
+                            viewModel.selectChip(null)
+                        }
+                        HomeBaseFilter.PODCASTS -> {
+                            baseFilter = HomeBaseFilter.PODCASTS
+                            val chip = state.homeChips.firstOrNull {
+                                it.title.equals("Podcasts", ignoreCase = true)
+                            } ?: HomeChip(title = "Podcasts", params = "ggMPOg1mZWVkX3BvZGNhc3Rz")
+                            if (!isPodcastsActive) viewModel.onHomeChipSelected(chip)
+                        }
+                    }
+                },
+                onMoodChip = { chip ->
+                    baseFilter = HomeBaseFilter.ALL
+                    viewModel.onHomeChipSelected(chip)
+                },
+                transparentBackground = isPodcastsActive,
+            )
 
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
@@ -511,10 +563,18 @@ fun FeedScreen(
 
                 val visibleNativeShelves = remember(
                     state.feedData.nativeShelves, ytHidden, ytOrder,
-                    state.feedData.hasLocalSignals, state.feedData.personalArtistKeys,
+                    state.feedData.hasLocalSignals, state.feedData.personalArtistKeys, baseFilter,
                 ) {
                     val processed = state.feedData.nativeShelves
-                        .filter { shelf -> !isTitleHidden(shelf.title) && shelf.items.isNotEmpty() }
+                        .filter { shelf ->
+                            !isTitleHidden(shelf.title) && shelf.items.isNotEmpty() &&
+                                (baseFilter != HomeBaseFilter.MUSIC ||
+                                    (!shelf.title.contains("podcast", ignoreCase = true) &&
+                                        shelf.items.none {
+                                            it is HomeShelfItem.PodcastShow ||
+                                                it is HomeShelfItem.PodcastEpisode
+                                        }))
+                        }
                         .let { list ->
                             if (ytOrder.isEmpty()) list
                             else {
@@ -548,12 +608,23 @@ fun FeedScreen(
                 // personal-first is on, so a regional shelf cannot sneak
                 // back in at the bottom of the page either.
                 val visiblePagedShelves = remember(
-                    state.pagedShelves, personalFirst, state.feedData.personalArtistKeys,
+                    state.pagedShelves, personalFirst, state.feedData.personalArtistKeys, baseFilter,
                 ) {
-                    if (!personalFirst) {
-                        state.pagedShelves
-                    } else {
+                    val musicOnly = if (baseFilter == HomeBaseFilter.MUSIC) {
                         state.pagedShelves.filter { shelf ->
+                            !shelf.title.contains("podcast", ignoreCase = true) &&
+                                shelf.items.none {
+                                    it is HomeShelfItem.PodcastShow ||
+                                        it is HomeShelfItem.PodcastEpisode
+                                }
+                        }
+                    } else {
+                        state.pagedShelves
+                    }
+                    if (!personalFirst) {
+                        musicOnly
+                    } else {
+                        musicOnly.filter { shelf ->
                             HomePersonalization.shelfOverlapsPersonalArtists(
                                 shelf, state.feedData.personalArtistKeys,
                             )
@@ -597,11 +668,60 @@ fun FeedScreen(
                 ) {
                     if (showSynthetic && isSectionVisible(HomeSection.HERO)) {
                     item(key = "hero") {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            // Tunvio greeting home: vibe chips first, then big
-                            // artwork cards, then the one-tap Quick Picks grid.
-                            // The greeting itself now lives in the ScreenHeader.
-                            TunvioVibeChips()
+                        Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                            // Spotify-familiar Home base, Tunvio liquid
+                            // glass skin: two-column quick grid, Wrapped
+                            // card row, personal DJ card. Personal shelves
+                            // continue below.
+                            HomeQuickGrid(
+                                likedTile = state.feedData.quickTiles.firstOrNull {
+                                    it.isLiked && it.localPlaylistId != null
+                                },
+                                recentPlaylists = state.feedData.recentPlaylists,
+                                topArtists = individualTopArtists,
+                                autoPicksActive = autoPicksState.phase ==
+                                    app.tunvio.data.autopicks.AutoPicksPhase.ACTIVE,
+                                autoPicksPlaying = playbackState.isPlaying,
+                                onOpenAutoPicks = onOpenAutoPicks,
+                                onToggleAutoPicks = {
+                                    if (autoPicksState.phase ==
+                                        app.tunvio.data.autopicks.AutoPicksPhase.ACTIVE
+                                    ) {
+                                        musicPlayer.togglePlayPause()
+                                    } else {
+                                        autoPicksViewModel.start()
+                                    }
+                                },
+                                onOpenPlaylist = onOpenPlaylist,
+                                onOpenArtist = { artist ->
+                                    artistAlbumNavigator.openArtist(artist.name, artist.browseId)
+                                },
+                            )
+                            HomeWrappedRow(
+                                artworkUrl = state.feedData.jumpBackIn.firstOrNull()?.artworkUrl
+                                    ?: state.feedData.quickPicks.firstOrNull()?.artworkUrl
+                                    ?: individualTopArtists.firstOrNull()?.artworkUrl,
+                                onOpenWrapped = onOpenWrapped,
+                                onOpenListeningStats = onOpenListeningStats,
+                            )
+                            PersonalDjCard(
+                                active = autoPicksState.phase ==
+                                    app.tunvio.data.autopicks.AutoPicksPhase.ACTIVE,
+                                playing = playbackState.isPlaying,
+                                artworkUrl = playbackState.current?.artworkUrl
+                                    ?: state.feedData.quickPicks.firstOrNull()?.artworkUrl
+                                    ?: individualTopArtists.firstOrNull()?.artworkUrl,
+                                onOpen = onOpenAutoPicks,
+                                onToggle = {
+                                    if (autoPicksState.phase ==
+                                        app.tunvio.data.autopicks.AutoPicksPhase.ACTIVE
+                                    ) {
+                                        musicPlayer.togglePlayPause()
+                                    } else {
+                                        autoPicksViewModel.start()
+                                    }
+                                },
+                            )
                             if (state.feedData.jumpBackIn.size >= 2) {
                                 TunvioBigCardsRow(
                                     tracks = state.feedData.jumpBackIn,
@@ -616,28 +736,8 @@ fun FeedScreen(
                                     onPlay = { track -> viewModel.playTrack(track, "Quick picks") },
                                 )
                             }
-                            InfiniteRadioHero(
-                                quickPicks = state.feedData.quickPicks,
-                                onPlay = viewModel::playInfiniteRadio,
-                                nowPlayingArtUrl = playbackState.current?.artworkUrl,
-                            )
                         }
                     }
-                    }
-
-                    if (showSynthetic) {
-                        item(key = "auto_picks") {
-                            app.tunvio.ui.screens.autopicks.AutoPicksCard(
-                                onClick = onOpenAutoPicks,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
-                        item(key = "wrapped") {
-                            app.tunvio.ui.screens.wrapped.WrappedCard(
-                                onClick = onOpenWrapped,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            )
-                        }
                     }
 
                     val quickTiles = (if (state.feedData.isYtConnected) {
@@ -647,7 +747,7 @@ fun FeedScreen(
                             it.collection != "yt_liked" && it.collection != "yt_recent" &&
                                 it.playlistId != "yt_liked" && it.playlistId != "yt_recent"
                         }
-                    }).filter { it.title.isNotBlank() }
+                    }).filter { it.title.isNotBlank() && !it.isLiked }
                     if (showSynthetic && isSectionVisible(HomeSection.QUICK_TILES) && quickTiles.isNotEmpty()) {
                         item(key = "quick_tiles") {
                             Surface(
@@ -698,7 +798,7 @@ fun FeedScreen(
                         }
                     }
 
-                    if (showSynthetic && podcastsEnabled && state.feedData.podcastShows.isNotEmpty()) {
+                    if (showSynthetic && podcastsEnabled && baseFilter != HomeBaseFilter.MUSIC && state.feedData.podcastShows.isNotEmpty()) {
                         item(key = "podcast_shelf") {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 FeedSectionHeader(
@@ -710,6 +810,7 @@ fun FeedScreen(
                                     onActionClick = {
                                         val chip = state.homeChips.firstOrNull { it.title.equals("Podcasts", ignoreCase = true) }
                                             ?: HomeChip(title = "Podcasts", params = "ggMPOg1mZWVkX3BvZGNhc3Rz")
+                                        baseFilter = HomeBaseFilter.PODCASTS
                                         viewModel.onHomeChipSelected(chip)
                                     },
                                 )
@@ -753,7 +854,7 @@ fun FeedScreen(
                         }
                     }
                     // ...) are pinned at the top under the app bar — see the
-                    // PinnedChipsBar rendered above the LazyColumn. Loading,
+                    // Base/mood chips rendered above the LazyColumn. Loading,
                     // filtering and selection logic are unchanged; only the
                     // row's position moved from between feed sections to the top.
 
@@ -1531,114 +1632,6 @@ private fun relativeTime(context: android.content.Context, uts: String?): String
 }
 
 @Composable
-private fun InfiniteRadioHero(
-    quickPicks: List<YouTubeMusicTrack>,
-    onPlay: () -> Unit,
-    nowPlayingArtUrl: String? = null,
-) {
-    val haptics = LocalHapticFeedback.current
-    // The banner belongs to the song that's playing: its artwork is the
-    // backdrop and the app scheme (already artwork-seeded by the dynamic
-    // theme, crossfaded at the theme level) supplies the tint. With
-    // nothing playing there is no backdrop art and the tint drops back
-    // to the faint neutral wash — colour comes only from the song.
-    val isPlaying = !nowPlayingArtUrl.isNullOrBlank()
-    val heroArt = nowPlayingArtUrl?.takeIf { it.isNotBlank() }
-        ?: quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
-    val heroShape = RoundedCornerShape(28.dp)
-    Surface(
-        shape = heroShape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (!heroArt.isNullOrBlank()) {
-                AsyncImage(
-                    model = heroArt,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(208.dp)
-                        .alpha(if (isPlaying) 0.45f else 0.32f),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(208.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(
-                                    alpha = if (isPlaying) 0.42f else 0.22f,
-                                ),
-                                MaterialTheme.colorScheme.primaryContainer.copy(
-                                    alpha = if (isPlaying) 0.38f else 0.0f,
-                                ),
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-                                MaterialTheme.colorScheme.surfaceContainer,
-                            ),
-                        ),
-                    ),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // No badge here: the sparkle "MADE FOR YOU" pill read as AI
-                // slop. The title + subtitle below say what this is.
-                Text(
-                    text = "Infinite Radio",
-                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, letterSpacing = (-0.4).sp),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    text = "An endless station shaped by your listening",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onPlay()
-                        },
-                        enabled = quickPicks.isNotEmpty(),
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                        modifier = Modifier.height(44.dp),
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.feed_play_cd), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun TasteStrip(
     tags: List<String>,
     launching: String?,
@@ -1761,48 +1754,7 @@ fun HomeChipsRow(
 }
 
 /**
- * Pinned container for the YTM chip row. Sits directly under the app bar and
- * stays visible while the feed scrolls, with a subtle gradient scrim behind
- * it so content sliding underneath stays legible. Liquid-glass styled.
- */
-@Composable
-private fun PinnedChipsBar(
-    chips: List<HomeChip>,
-    selectedChip: HomeChip?,
-    onChipClick: (HomeChip) -> Unit,
-    transparentBackground: Boolean = false,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (transparentBackground) {
-                    Modifier
-                } else {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            0f to MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
-                            0.7f to MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
-                            1f to MaterialTheme.colorScheme.background.copy(alpha = 0f),
-                        )
-                    )
-                }
-            ),
-    ) {
-        HomeChipsRow(
-            chips = chips,
-            selectedChip = selectedChip,
-            onChipClick = onChipClick,
-            modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        )
-    }
-}
-
-/**
- * Reusable surface card for a YouTube Music carousel shelf.
- * Renders each item through the card system (square / wide / featured /
- * community) chosen from the item's real YTM data, falling back to square.
- * Used for page-1 native shelves, continuation paged shelves, and chip shelves.
+ * Reusable shelf card for native and continuation home shelves.
  */
 @Composable
 private fun HomeShelfCard(
@@ -3493,46 +3445,6 @@ class ArtistAlbumNavBridgeFeed @javax.inject.Inject constructor(val navigator: A
 // the caller passes in; no new data flow, no effects over scrolling lists.
 
 @Composable
-private fun TunvioVibeChips() {
-    val haptics = LocalHapticFeedback.current
-    var selected by remember { mutableStateOf(0) }
-    val chips = listOf("For you", "Nepali", "Chill", "Focus")
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(chips.size) { index ->
-            val isSelected = index == selected
-            Surface(
-                shape = RoundedCornerShape(percent = 50),
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                modifier = Modifier.clickable {
-                    selected = index
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                },
-            ) {
-                Text(
-                    text = chips[index],
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun TunvioBigCardsRow(
     tracks: List<app.tunvio.data.model.RecentTrack>,
     onPlayAt: (Int) -> Unit,
@@ -3649,6 +3561,517 @@ private fun TunvioQuickPicksGrid(
                 }
                 if (rowTracks.size == 1) {
                     Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+// ── Spotify-familiar Home base, Tunvio liquid-glass skin ──────────────────
+
+@Composable
+private fun HomeBaseFilterBar(
+    selected: HomeBaseFilter,
+    showPodcasts: Boolean,
+    moodChips: List<HomeChip>,
+    selectedMoodChip: HomeChip?,
+    onBaseFilter: (HomeBaseFilter) -> Unit,
+    onMoodChip: (HomeChip) -> Unit,
+    transparentBackground: Boolean,
+) {
+    val haptics = LocalHapticFeedback.current
+    Box(
+        Modifier.fillMaxWidth().then(
+            if (transparentBackground) Modifier else Modifier.background(
+                Brush.verticalGradient(
+                    0f to MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+                    0.7f to MaterialTheme.colorScheme.background.copy(alpha = 0.82f),
+                    1f to MaterialTheme.colorScheme.background.copy(alpha = 0f),
+                ),
+            ),
+        ),
+    ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+        ) {
+            val base = buildList {
+                add(HomeBaseFilter.ALL to "All")
+                add(HomeBaseFilter.MUSIC to "Music")
+                if (showPodcasts) add(HomeBaseFilter.PODCASTS to "Podcasts")
+            }
+            items(base, key = { "base_${it.first}" }) { (filter, label) ->
+                val isSelected = selected == filter
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onBaseFilter(filter)
+                    },
+                    shape = CircleShape,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.78f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary
+                        else Color.White.copy(alpha = 0.14f),
+                    ),
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+            items(moodChips, key = { "mood_${it.title}" }) { chip ->
+                val isSelected = chip == selectedMoodChip
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onMoodChip(chip)
+                    },
+                    shape = CircleShape,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.62f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary
+                        else Color.White.copy(alpha = 0.10f),
+                    ),
+                ) {
+                    Text(
+                        chip.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class HomeQuickEntry(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String?,
+    val icon: ImageVector,
+    val tint: Color,
+    val circularArtwork: Boolean = false,
+    val isDj: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun HomeQuickGrid(
+    likedTile: FeedQuickTile?,
+    recentPlaylists: List<FeedQuickTile>,
+    topArtists: List<FeedArtist>,
+    autoPicksActive: Boolean,
+    autoPicksPlaying: Boolean,
+    onOpenAutoPicks: () -> Unit,
+    onToggleAutoPicks: () -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenArtist: (FeedArtist) -> Unit,
+) {
+    val entries = remember(likedTile, recentPlaylists, topArtists, autoPicksActive) {
+        buildList {
+            add(
+                HomeQuickEntry(
+                    key = "dj",
+                    title = "Auto Picks",
+                    subtitle = if (autoPicksActive) "Your DJ is live" else "Your personal DJ",
+                    artworkUrl = null,
+                    icon = Icons.Filled.GraphicEq,
+                    tint = Color(0xFF7C4DFF),
+                    isDj = true,
+                    onClick = onOpenAutoPicks,
+                ),
+            )
+            likedTile?.localPlaylistId?.let { id ->
+                add(
+                    HomeQuickEntry(
+                        key = "liked",
+                        title = likedTile.title,
+                        subtitle = likedTile.subtitle ?: "Your collection",
+                        artworkUrl = likedTile.artworkUrl,
+                        icon = Icons.Filled.Favorite,
+                        tint = Color(0xFFD500F9),
+                        onClick = { onOpenPlaylist(id) },
+                    ),
+                )
+            }
+            // Interleave playlists and artists like the reference grid,
+            // capped at four rows so Home stays fast and scannable.
+            val playlists = recentPlaylists.filter { it.localPlaylistId != null }
+            var playlistIndex = 0
+            var artistIndex = 0
+            while (size < 8 && (playlistIndex < playlists.size || artistIndex < topArtists.size)) {
+                if (playlistIndex < playlists.size && size < 8) {
+                    val playlist = playlists[playlistIndex++]
+                    add(
+                        HomeQuickEntry(
+                            key = "playlist_${playlist.localPlaylistId}",
+                            title = playlist.title,
+                            subtitle = playlist.subtitle ?: "Playlist",
+                            artworkUrl = playlist.artworkUrl,
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            tint = Color(0xFF00BFA5),
+                            onClick = { playlist.localPlaylistId?.let(onOpenPlaylist) },
+                        ),
+                    )
+                }
+                if (artistIndex < topArtists.size && size < 8) {
+                    val artist = topArtists[artistIndex++]
+                    add(
+                        HomeQuickEntry(
+                            key = "artist_${artist.name.lowercase()}",
+                            title = artist.name,
+                            subtitle = "Artist",
+                            artworkUrl = artist.artworkUrl,
+                            icon = Icons.Filled.Mic,
+                            tint = Color(0xFFFF8A00),
+                            circularArtwork = true,
+                            onClick = { onOpenArtist(artist) },
+                        ),
+                    )
+                }
+            }
+        }
+    }
+    Column(
+        Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { entry ->
+                    TunvioGlassSurface(
+                        modifier = Modifier.weight(1f).height(64.dp),
+                        shape = SquircleShape(16.dp),
+                        tintColor = entry.tint,
+                        onClick = entry.onClick,
+                    ) {
+                        Row(
+                            Modifier.fillMaxSize().padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (entry.artworkUrl.isNullOrBlank()) {
+                                Box(
+                                    Modifier.size(48.dp)
+                                        .clip(if (entry.circularArtwork) CircleShape else SquircleShape(12.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(entry.tint, entry.tint.copy(alpha = 0.45f)),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(entry.icon, contentDescription = null, tint = Color.White)
+                                }
+                            } else {
+                                ArtworkImage(
+                                    name = entry.title,
+                                    artist = entry.subtitle,
+                                    embeddedUrl = entry.artworkUrl,
+                                    fallbackIcon = entry.icon,
+                                    modifier = Modifier.size(48.dp)
+                                        .clip(if (entry.circularArtwork) CircleShape else SquircleShape(12.dp)),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    entry.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    entry.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (entry.isDj) {
+                                Box(
+                                    Modifier.size(36.dp).clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .clickable(onClick = onToggleAutoPicks),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        if (autoPicksActive && autoPicksPlaying) Icons.Filled.Pause
+                                        else Icons.Filled.PlayArrow,
+                                        contentDescription = if (autoPicksActive && autoPicksPlaying) {
+                                            "Pause Auto Picks"
+                                        } else {
+                                            "Start Auto Picks"
+                                        },
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeWrappedRow(
+    artworkUrl: String?,
+    onOpenWrapped: () -> Unit,
+    onOpenListeningStats: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable(onClick = onOpenWrapped),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Your Wrapped",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForwardIos,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "wrapped_stories") {
+                WrappedHomeCard(
+                    title = "Your Stories",
+                    subtitle = "Your year in music",
+                    tint = Color(0xFF7C4DFF),
+                    artworkUrl = null,
+                    icon = Icons.Filled.AutoAwesome,
+                    onClick = onOpenWrapped,
+                )
+            }
+            item(key = "wrapped_top_songs") {
+                WrappedHomeCard(
+                    title = "Your top songs",
+                    subtitle = "The ones on repeat",
+                    tint = Color(0xFF00BFA5),
+                    artworkUrl = artworkUrl,
+                    icon = Icons.Filled.MusicNote,
+                    onClick = onOpenWrapped,
+                )
+            }
+            item(key = "wrapped_stats") {
+                WrappedHomeCard(
+                    title = "This week",
+                    subtitle = "Minutes, top song & artist",
+                    tint = Color(0xFF2979FF),
+                    artworkUrl = null,
+                    icon = Icons.Filled.BarChart,
+                    onClick = onOpenListeningStats,
+                )
+            }
+            item(key = "wrapped_summary") {
+                WrappedHomeCard(
+                    title = "Your summary",
+                    subtitle = "Top artists & songs",
+                    tint = Color(0xFFFF8A00),
+                    artworkUrl = artworkUrl,
+                    icon = Icons.Filled.History,
+                    onClick = onOpenWrapped,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedHomeCard(
+    title: String,
+    subtitle: String,
+    tint: Color,
+    artworkUrl: String?,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    TunvioGlassSurface(
+        modifier = Modifier.size(width = 154.dp, height = 196.dp),
+        tintColor = tint,
+        onClick = onClick,
+    ) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(listOf(tint.copy(alpha = 0.34f), Color.Transparent)),
+            ),
+        ) {
+            Column(
+                Modifier.fillMaxSize().padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (artworkUrl.isNullOrBlank()) {
+                    Box(
+                        Modifier.size(64.dp).clip(CircleShape)
+                            .background(tint.copy(alpha = 0.28f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                } else {
+                    ArtworkImage(
+                        name = title,
+                        artist = subtitle,
+                        embeddedUrl = artworkUrl,
+                        fallbackIcon = icon,
+                        modifier = Modifier.size(72.dp).clip(SquircleShape(16.dp)),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalDjCard(
+    active: Boolean,
+    playing: Boolean,
+    artworkUrl: String?,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    TunvioGlassSurface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        tintColor = Color(0xFF7C4DFF),
+        onClick = onOpen,
+    ) {
+        Box(
+            Modifier.background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFF7C4DFF).copy(alpha = 0.38f),
+                        Color(0xFF00BFA5).copy(alpha = 0.16f),
+                        Color.Transparent,
+                    ),
+                ),
+            ),
+        ) {
+            Row(
+                Modifier.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Your own personal DJ",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        "Auto Picks hosts your heavy rotation, throwbacks and new finds.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        onClick = onToggle,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                if (active && playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                when {
+                                    active && playing -> "Pause"
+                                    active -> "Resume"
+                                    else -> "Start listening"
+                                },
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+                Box(contentAlignment = Alignment.Center) {
+                    if (artworkUrl.isNullOrBlank()) {
+                        Box(
+                            Modifier.size(104.dp).clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF7C4DFF), Color(0xFF00BFA5)),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.GraphicEq,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(44.dp),
+                            )
+                        }
+                    } else {
+                        ArtworkImage(
+                            name = "Auto Picks",
+                            artist = "Your personal DJ",
+                            embeddedUrl = artworkUrl,
+                            fallbackIcon = Icons.Filled.GraphicEq,
+                            modifier = Modifier.size(104.dp).clip(CircleShape),
+                        )
+                    }
+                    Box(
+                        Modifier.size(46.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(onClick = onToggle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (active && playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (active && playing) "Pause Auto Picks" else "Start Auto Picks",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
                 }
             }
         }

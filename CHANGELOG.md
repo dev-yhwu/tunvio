@@ -1,5 +1,12 @@
 # Changelog
 
+## Tunvio [1.23.0] - 2026-12-12
+
+- Spotify-familiar layout, Tunvio liquid-glass skin: Home now opens with All/Music/Podcasts filters, a two-column quick grid (Auto Picks DJ, Liked Songs, recent playlists, top artists), a Your Wrapped card row and a personal DJ card, with personal shelves below.
+- New Listening stats screen: this week's real minutes, top song, top artist and insights from on-device listening, with an honestly labelled all-time fallback when the week is still warming up.
+- Wrapped polish: ripple-ring opener with "Buckle up, <username>" when signed in, and a summary card/share image with artist photo on a dynamic swirl, Top Artists and Top Songs columns, minutes and listening personality.
+- Main-flow familiarity pass: bottom nav is now Home/Search/Library/Stats; Search browse cards with type-first filter pills and typed result rows; Library puts playlists first with create paths in the header + menu and settings reachable from Library/Search; playlist/artist headers and action rows aligned to familiar placement; player gains visible share/queue buttons and a Playing-from header, queue gains source label and Clear upcoming; play/pause and shuffle now resume/toggle instead of restarting, and unverified artist badges/conflated listener stats were removed.
+
 ## Tunvio [1.22.0] - 2026-12-12
 
 ### Added

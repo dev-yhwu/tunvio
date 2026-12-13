@@ -15,15 +15,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -88,7 +94,7 @@ fun FeedPlaylistDetailScreen(
         ) {
         val playlist = (state as? FeedPlaylistDetailUiState.Success)?.playlist
         ScreenHeader(
-            title = playlist?.title?.takeIf(String::isNotBlank) ?: "Playlist",
+            title = "Playlist",
             subtitle = playlist?.author ?: "YouTube Music",
             onBack = onBack,
         )
@@ -162,6 +168,9 @@ private fun PlaylistContent(
     savedToLibrary: Boolean,
     saveError: String?,
 ) {
+    val musicPlayer = app.tunvio.ui.screens.player.LocalMusicPlayer.current
+    val playbackState by musicPlayer.chromeState.collectAsStateWithLifecycle()
+    val isThisSource = playbackState.sourceLabel == playlist.title.ifBlank { "Feed mix" }
     var menuTrack by remember { mutableStateOf<YouTubeMusicTrack?>(null) }
     // Long-press (deep press) opens the mini tray; 3-dot keeps the full sheet.
     var miniTrayIndex by remember { mutableStateOf<Int?>(null) }
@@ -178,8 +187,9 @@ private fun PlaylistContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                horizontalAlignment = Alignment.Start,
             ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 ArtworkImage(
                     name = playlist.title,
                     artist = playlist.author.orEmpty(),
@@ -189,12 +199,12 @@ private fun PlaylistContent(
                         .size(196.dp)
                         .clip(RoundedCornerShape(26.dp)),
                 )
+                }
                 Spacer(Modifier.height(18.dp))
                 Text(
                     text = playlist.title.ifBlank { "Playlist" },
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -205,54 +215,62 @@ private fun PlaylistContent(
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
-                        onClick = { onPlay(0) },
-                        modifier = Modifier.weight(1f),
+                    FilledTonalIconButton(
+                        onClick = onSave,
+                        enabled = !isSaving && !savedToLibrary,
+                        shape = CircleShape,
+                        modifier = Modifier.size(50.dp),
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.home_play))
+                        Icon(
+                            if (savedToLibrary) Icons.Filled.Check else Icons.Filled.Add,
+                            contentDescription = if (savedToLibrary) "Saved to library" else "Save to library",
+                        )
                     }
-                    FilledTonalButton(
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalIconButton(
                         onClick = onShuffle,
-                        modifier = Modifier.weight(1f),
+                        shape = CircleShape,
+                        modifier = Modifier.size(50.dp),
                     ) {
-                        Icon(Icons.Filled.Shuffle, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.feed_shuffle))
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = stringResource(R.string.feed_shuffle),
+                            tint = if (isThisSource && playbackState.shuffleEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                    Surface(
+                        onClick = { onPlay(0) },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(56.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (isThisSource && playbackState.isPlaying) Icons.Filled.Pause
+                                else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(R.string.home_play),
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                FilledTonalButton(
-                    onClick = onSave,
-                    enabled = !isSaving && !savedToLibrary,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(when {
-                        isSaving -> "Saving…"
-                        savedToLibrary -> "Saved to library"
-                        else -> "Save to library"
-                    })
-                }
+                Spacer(Modifier.height(8.dp))
                 saveError?.let { message ->
                     Text(message, color = MaterialTheme.colorScheme.error)
                 }
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    text = "TRACKS",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
+
             }
         }
 
@@ -262,10 +280,11 @@ private fun PlaylistContent(
         ) { index, track ->
             ExpressiveGroupTrackRow(
                 title = track.title,
-                subtitle = track.artistAndAlbum(),
+                subtitle = track.artist,
                 position = groupPositionFor(index, playlist.tracks.size),
                 onClick = { onPlay(index) },
                 onLongClick = { miniTrayIndex = index },
+                containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 modifier = Modifier.padding(horizontal = 16.dp),
                 leading = {
                     ArtworkImage(

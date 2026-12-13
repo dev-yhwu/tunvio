@@ -135,6 +135,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
@@ -2993,9 +2994,13 @@ private fun FullPlayer(
                                 Modifier.align(Alignment.Center).padding(horizontal = 96.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
+                                val meaningfulSource = state.sourceLabel.takeUnless {
+                                    it.isBlank() || it in setOf("Tunvio", "Home", "Search", "Spotify Link", "YouTube Music", "Shared Song", "Discover")
+                                }
                                 Text(
                                     when (currentTab) {
-                                        FullPlayerTab.NOW_PLAYING -> "NOW PLAYING"
+                                        FullPlayerTab.NOW_PLAYING ->
+                                            if (meaningfulSource != null) "PLAYING FROM" else "NOW PLAYING"
                                         FullPlayerTab.LYRICS -> "LYRICS"
                                         FullPlayerTab.QUEUE -> "PLAYING QUEUE"
                                     },
@@ -3011,6 +3016,16 @@ private fun FullPlayer(
                                 // "Search" ghosting under NOW PLAYING, which
                                 // read as a rendering artefact. The top bar
                                 // now stays minimal: just the tab title.
+                                if (currentTab == FullPlayerTab.NOW_PLAYING && meaningfulSource != null) {
+                                    Text(
+                                        meaningfulSource,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White.copy(alpha = 0.95f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 if (currentTab == FullPlayerTab.LYRICS) {
                                     Text(
                                         "${track.title} • ${track.artist}",
@@ -3745,7 +3760,35 @@ private fun FullPlayer(
                                     // pills underneath are gone (audio controls
                                     // moved up into the action row).
                                     TunvioTransportControls(state, player)
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(4.dp))
+                                    // Spotify-familiar utility row: share +
+                                    // queue as visible buttons, not only
+                                    // swipe/menu gestures. Share hides when
+                                    // the track has no shareable link.
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val shareUrl = app.tunvio.util.ShareLinks.trackUrl(
+                                            track.videoId, track.title, track.artist, track.album, track.artworkUrl,
+                                        )
+                                        if (shareUrl != null) {
+                                            IconButton(onClick = {
+                                                app.tunvio.util.ShareLinks.send(
+                                                    context,
+                                                    app.tunvio.util.ShareLinks.trackMessage(shareUrl, track.videoId),
+                                                    "${track.title} \u00b7 ${track.artist}",
+                                                )
+                                            }) {
+                                                Icon(Icons.Filled.Share, contentDescription = "Share song", tint = Color.White.copy(alpha = 0.90f))
+                                            }
+                                        }
+                                        IconButton(onClick = { onTabChange(FullPlayerTab.QUEUE) }) {
+                                            Icon(Icons.Filled.QueueMusic, contentDescription = "Open queue", tint = Color.White.copy(alpha = 0.90f))
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
                                 }
                                 }
                             }
@@ -5863,6 +5906,17 @@ private fun QueuePanel(
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
+                Text(
+                    text = if (state.sourceLabel.isNotBlank() && state.sourceLabel != "Tunvio") {
+                        "Now playing first · Next from ${state.sourceLabel}"
+                    } else {
+                        "Now playing first"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             val statsText = remember(state.queue) {
                 QueueStatsFormatter.formatQueueStats(state.queue)
@@ -5940,6 +5994,19 @@ private fun QueuePanel(
                 )
             }
 
+        }
+        if (!isQueueLocked && state.currentIndex >= 0 && state.currentIndex < state.queue.lastIndex) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    player.clearUpcoming()
+                }) {
+                    Text("Clear upcoming", color = Color.White.copy(alpha = 0.82f))
+                }
+            }
         }
         if (shuffleUpcoming.isNotEmpty()) {
             Column(

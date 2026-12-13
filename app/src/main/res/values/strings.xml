@@ -627,6 +627,7 @@
     <string name="pd_tracks_label">Tracks</string>
     <string name="pd_loading">Loading tracks…</string>
     <string name="pd_empty">No tracks in this playlist yet.</string>
+    <string name="pd_no_search_results">No songs match your search.</string>
     <string name="pd_reorder_hint">Switch to Custom order to rearrange</string>
     <string name="pd_building">Building a fresh playlist…</string>
     <string name="pd_sort_custom">Custom order</string>
@@ -765,8 +766,8 @@
     <string name="search_cd">Search</string>
     <string name="search_clear_cd">Clear</string>
     <string name="search_hint_users">Search Last.fm users…</string>
-    <string name="search_hint_yt">Search YouTube Music…</string>
-    <string name="search_tab_tracks">Tracks</string>
+    <string name="search_hint_yt">What do you want to listen to?</string>
+    <string name="search_tab_tracks">Songs</string>
     <string name="search_tab_podcasts">Podcasts</string>
     <string name="search_tab_artists">Artists</string>
     <string name="search_tab_albums">Albums</string>
@@ -1121,6 +1122,9 @@
     <string name="art_play_cd">Play Artist</string>
     <string name="art_about">About</string>
     <string name="art_read_more">… Read more</string>
+    <string name="art_popular">Popular</string>
+    <string name="art_singles_eps">Singles &amp; EPs</string>
+    <string name="art_radio_label">Radio</string>
     <string name="art_show_less_songs">Show less</string>
     <string name="art_show_all_songs">Show all songs</string>
     <string name="art_albums">Albums</string>
@@ -1427,6 +1431,10 @@
     <string name="wrapped_opener_title">Your year in music</string>
     <string name="wrapped_opener_subtitle">Everything you\'ve played on Tunvio, wrapped up.</string>
     <string name="wrapped_tap_hint">Tap to continue</string>
+    <string name="wrapped_buckle_up">Buckle up, %1$s</string>
+    <string name="wrapped_buckle_up_guest">Buckle up</string>
+    <string name="wrapped_summary_top_artists">Top Artists</string>
+    <string name="wrapped_summary_top_songs">Top Songs</string>
     <string name="wrapped_minutes_kicker">You listened for</string>
     <string name="wrapped_minutes_unit">minutes</string>
     <string name="wrapped_seconds_unit">seconds</string>

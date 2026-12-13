@@ -108,6 +108,8 @@ data class FeedData(
     val ytSuggestedPlaylists: List<YouTubePlaylistSummary> = emptyList(),
     val spotlight: FeedSpotlight? = null,
     val quickTiles: List<FeedQuickTile> = emptyList(),
+    /** Newest local playlists for Home's Spotify-familiar quick grid. */
+    val recentPlaylists: List<FeedQuickTile> = emptyList(),
     val quickPicks: List<YouTubeMusicTrack> = emptyList(),
     val newReleases: List<YouTubePlaylistSummary> = emptyList(),
     val charts: List<YouTubeMusicTrack> = emptyList(),
@@ -217,10 +219,13 @@ class FeedRepository @Inject constructor(
         }
         // Local-first fallback for guest/disconnected: liked songs + saved
         // playlist tracks from Room (on-device history proxy). Never throws.
+        val savedPlaylistsDef = async(Dispatchers.IO) {
+            runCatching { playlistRepository.getAll() }.getOrDefault(emptyList())
+        }
         val localLibraryDef = async(Dispatchers.IO) {
             runCatching {
                 val liked = playlistRepository.getLikedSongs()?.tracks.orEmpty()
-                val saved = playlistRepository.getAll().flatMap { it.tracks }
+                val saved = savedPlaylistsDef.await().flatMap { it.tracks }
                 (liked + saved).filter { it.name.isNotBlank() && it.artist.isNotBlank() }
                     .distinctBy { it.key }
             }.getOrDefault(emptyList())
@@ -871,6 +876,32 @@ class FeedRepository @Inject constructor(
                 )
             }
 
+        val recentPlaylists = savedPlaylistsDef.await()
+            .asSequence()
+            .filter {
+                it.mode != app.tunvio.data.playlist.LIKED_SONGS_MODE &&
+                    it.mode != app.tunvio.data.playlist.LOCAL_SONGS_MODE &&
+                    it.title.isNotBlank()
+            }
+            .sortedWith(
+                compareByDescending<app.tunvio.data.playlist.SavedPlaylist> { it.isPinned }
+                    .thenByDescending { it.createdAtMillis },
+            )
+            .take(6)
+            .map { playlist ->
+                val count = playlist.remoteTrackCount ?: playlist.tracks.size
+                FeedQuickTile(
+                    title = playlist.title,
+                    subtitle = if (count == 1) "1 song" else "$count songs",
+                    artworkUrl = playlist.customCoverUri
+                        ?: playlist.remoteArtworkUrl
+                        ?: playlist.tracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl,
+                    localPlaylistId = playlist.id,
+                    collection = "recent_playlist",
+                )
+            }
+            .toList()
+
         val quickTiles = buildList {
             likedSongsId?.let {
                 add(
@@ -939,6 +970,7 @@ class FeedRepository @Inject constructor(
             ytSuggestedPlaylists = homePlaylists.filter { it.id != "LM" }.take(12),
             spotlight = spotlight,
             quickTiles = quickTiles,
+            recentPlaylists = recentPlaylists,
             quickPicks = quickPicks,
             newReleases = newReleases,
             charts = charts,

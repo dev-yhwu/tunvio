@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -14,10 +15,10 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * Renders the Wrapped summary card to a bitmap with a manual Canvas —
- * the same precedent as the lyrics share card and Soundprint receipt.
- * 1080×1350 (4:5), dark background tinted by the top song's artwork
- * accent, gothic-T logo, top song/artist, minutes and archetype.
+ * Renders the Wrapped summary card to a bitmap with a manual Canvas.
+ * 1080×1350 (4:5), matching the on-screen summary: top-artist photo on a
+ * dynamic-colour swirl, Top Artists left, Top Songs right, minutes and
+ * listening personality below, gothic-T TUNVIO WRAPPED footer.
  */
 object WrappedShareCardRenderer {
     private const val WIDTH = 1080
@@ -32,21 +33,29 @@ object WrappedShareCardRenderer {
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-
         val ink = 0xFF0B0B10.toInt()
         val white = 0xFFFFFFFF.toInt()
-        val muted = 0xFFB9B9C4.toInt()
+        val muted = 0xFFC9C9D4.toInt()
         canvas.drawColor(ink)
-        // Accent wash across the top, fading into the ink background.
+
         val wash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = android.graphics.LinearGradient(
-                0f, 0f, 0f, HEIGHT * 0.75f,
+                0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(),
                 accentColorInt, ink,
                 android.graphics.Shader.TileMode.CLAMP,
             )
-            alpha = 150
+            alpha = 165
         }
         canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), wash)
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 26f
+            color = white
+        }
+        listOf(190f, 300f, 430f, 580f).forEachIndexed { index, radius ->
+            ringPaint.alpha = 34 - index * 6
+            canvas.drawCircle(WIDTH / 2f, 330f, radius, ringPaint)
+        }
 
         fun type(size: Float, color: Int, weight: Int = Typeface.NORMAL) =
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -55,49 +64,47 @@ object WrappedShareCardRenderer {
                 typeface = Typeface.create("sans-serif", weight)
             }
 
-        fun fitted(text: String, p: TextPaint, maxWidth: Float): String {
+        fun fitted(text: String, paint: TextPaint, maxWidth: Float): String {
             var result = text.ifBlank { "—" }
-            while (result.length > 2 && p.measureText(result) > maxWidth) {
+            while (result.length > 2 && paint.measureText(result) > maxWidth) {
                 result = result.dropLast(2).trimEnd() + "…"
             }
             return result
         }
 
-        val margin = 84f
-        val contentWidth = WIDTH - margin * 2
-        var y = 120f
+        fun centered(text: String, y: Float, paint: TextPaint, maxWidth: Float = WIDTH - 168f) {
+            val value = fitted(text, paint, maxWidth)
+            canvas.drawText(value, (WIDTH - paint.measureText(value)) / 2f, y, paint)
+        }
 
-        // Logo + wordmark row.
+        val margin = 84f
         if (logo != null && !logo.isRecycled) {
-            val logoSize = 92f
+            val logoSize = 76f
             canvas.drawBitmap(
                 logo,
                 Rect(0, 0, logo.width, logo.height),
-                RectF(margin, y - logoSize + 24f, margin + logoSize, y + 24f),
+                RectF(margin, 64f, margin + logoSize, 64f + logoSize),
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
             )
         }
         canvas.drawText(
             context.getString(R.string.wrapped_opener_kicker).uppercase(Locale.ROOT),
-            margin + if (logo != null) 116f else 0f,
-            y,
-            type(40f, white, Typeface.BOLD),
+            margin + if (logo != null) 100f else 0f,
+            118f,
+            type(42f, white, Typeface.BOLD),
         )
-        y += 96f
-        canvas.drawText(
-            fitted(context.getString(R.string.wrapped_opener_title), type(84f, white, Typeface.BOLD), contentWidth),
-            margin, y, type(84f, white, Typeface.BOLD),
-        )
-        y += 64f
 
-        // Top-song artwork, rounded.
+        val photoSize = 330f
+        val photoLeft = (WIDTH - photoSize) / 2f
+        val photoTop = 178f
+        val photoRect = RectF(photoLeft, photoTop, photoLeft + photoSize, photoTop + photoSize)
+        val glassPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = white
+            alpha = 42
+        }
+        canvas.drawCircle(WIDTH / 2f, photoTop + photoSize / 2f, photoSize / 2f + 10f, glassPaint)
         if (artwork != null && !artwork.isRecycled) {
-            val artSize = 380f
-            val left = (WIDTH - artSize) / 2f
-            val dest = RectF(left, y, left + artSize, y + artSize)
-            val clip = android.graphics.Path().apply {
-                addRoundRect(dest, 40f, 40f, android.graphics.Path.Direction.CW)
-            }
+            val clip = Path().apply { addOval(photoRect, Path.Direction.CW) }
             canvas.save()
             canvas.clipPath(clip)
             val side = minOf(artwork.width, artwork.height)
@@ -106,43 +113,56 @@ object WrappedShareCardRenderer {
             canvas.drawBitmap(
                 artwork,
                 Rect(srcLeft, srcTop, srcLeft + side, srcTop + side),
-                dest,
+                photoRect,
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
             )
             canvas.restore()
-            y += artSize + 56f
-        } else {
-            y += 40f
-        }
-
-        val numberFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
-        fun statRow(labelRes: Int, value: String) {
-            canvas.drawText(
-                context.getString(labelRes).uppercase(Locale.ROOT),
-                margin, y, type(30f, muted, Typeface.BOLD),
+        } else if (logo != null && !logo.isRecycled) {
+            val inset = 72f
+            canvas.drawBitmap(
+                logo,
+                Rect(0, 0, logo.width, logo.height),
+                RectF(photoLeft + inset, photoTop + inset, photoLeft + photoSize - inset, photoTop + photoSize - inset),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
             )
+        }
+        stats.topArtist?.let { centered(it.name, 586f, type(58f, white, Typeface.BOLD)) }
+
+        val columnWidth = (WIDTH - margin * 2 - 56f) / 2f
+        val leftX = margin
+        val rightX = margin + columnWidth + 56f
+        var y = 676f
+        canvas.drawText(context.getString(R.string.wrapped_summary_top_artists), leftX, y, type(42f, white, Typeface.BOLD))
+        canvas.drawText(context.getString(R.string.wrapped_summary_top_songs), rightX, y, type(42f, white, Typeface.BOLD))
+        y += 58f
+        val rowPaint = type(38f, white, Typeface.BOLD)
+        val rankPaint = type(38f, muted, Typeface.BOLD)
+        repeat(5) { index ->
+            val artist = stats.topArtists.getOrNull(index)?.name
+            val song = stats.topSongs.getOrNull(index)?.title
+            if (artist != null) {
+                canvas.drawText("${index + 1}", leftX, y, rankPaint)
+                canvas.drawText(fitted(artist, rowPaint, columnWidth - 52f), leftX + 52f, y, rowPaint)
+            }
+            if (song != null) {
+                canvas.drawText("${index + 1}", rightX, y, rankPaint)
+                canvas.drawText(fitted(song, rowPaint, columnWidth - 52f), rightX + 52f, y, rowPaint)
+            }
             y += 54f
-            val valuePaint = type(56f, white, Typeface.BOLD)
-            canvas.drawText(fitted(value, valuePaint, contentWidth), margin, y, valuePaint)
-            y += 76f
         }
 
-        statRow(
-            R.string.wrapped_summary_minutes,
-            numberFormat.format(stats.totalMinutes),
-        )
-        stats.topSong?.let {
-            statRow(R.string.wrapped_summary_top_song, "${it.title} — ${it.artist}")
-        }
-        stats.topArtist?.let {
-            statRow(R.string.wrapped_summary_top_artist, it.name)
-        }
-        statRow(
-            R.string.wrapped_summary_personality,
-            context.getString(stats.archetype.nameRes()),
+        y += 28f
+        val numberFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
+        canvas.drawText(context.getString(R.string.wrapped_summary_minutes), leftX, y, type(40f, white, Typeface.BOLD))
+        canvas.drawText(context.getString(R.string.wrapped_summary_personality), rightX, y, type(40f, white, Typeface.BOLD))
+        y += 62f
+        canvas.drawText(numberFormat.format(stats.totalMinutes), leftX, y, type(58f, muted, Typeface.BOLD))
+        val archetypePaint = type(46f, muted, Typeface.BOLD)
+        canvas.drawText(
+            fitted(context.getString(stats.archetype.nameRes()), archetypePaint, columnWidth),
+            rightX, y, archetypePaint,
         )
 
-        // Footer counts.
         val footer = buildString {
             append(numberFormat.format(stats.uniqueSongs))
             append(" ")
@@ -158,11 +178,12 @@ object WrappedShareCardRenderer {
                 append(context.getString(R.string.wrapped_summary_liked).lowercase(Locale.ROOT))
             }
         }
-        canvas.drawText(
-            fitted(footer, type(34f, muted), contentWidth),
-            margin, HEIGHT - 72f, type(34f, muted),
+        centered(footer, HEIGHT - 96f, type(34f, muted))
+        centered(
+            context.getString(R.string.wrapped_opener_kicker).uppercase(Locale.ROOT),
+            HEIGHT - 48f,
+            type(30f, white, Typeface.BOLD),
         )
-
         return bitmap
     }
 }

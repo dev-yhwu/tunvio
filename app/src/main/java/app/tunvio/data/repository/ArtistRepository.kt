@@ -82,7 +82,6 @@ class ArtistRepository @Inject constructor(
                 ?: searchArtwork
             val banner = ytData?.bannerUrl?.takeIf(ArtworkNormalizer::isRealImage) ?: artwork
             val bio = ytData?.bio?.takeIf(String::isNotBlank)
-            val listeners = ytData?.subscribers
 
             var topSongs = ytData?.topSongs.orEmpty()
 
@@ -116,8 +115,8 @@ class ArtistRepository @Inject constructor(
                 artworkUrl = artwork,
                 fallbackArtworkUrl = searchArtwork,
                 bannerUrl = banner,
-                monthlyListeners = ytData?.monthlyListeners ?: listeners,
-                subscribers = ytData?.subscribers ?: listeners,
+                monthlyListeners = ytData?.monthlyListeners,
+                subscribers = ytData?.subscribers,
                 bio = bio,
                 topSongs = topSongs,
                 albums = ytData?.albums.orEmpty(),
@@ -131,8 +130,11 @@ class ArtistRepository @Inject constructor(
                 bannerUrl = pageData.bannerUrl ?: lfmData?.artworkUrl?.takeIf(ArtworkNormalizer::isRealImage),
                 bio = pageData.bio ?: lfmData?.bio,
                 tags = lfmData?.tags.orEmpty(),
+                // Last.fm's label says "listeners", not monthly or
+                // subscribers; it rides in monthlyListeners only as a
+                // display string and is never relabelled in the UI.
                 monthlyListeners = pageData.monthlyListeners ?: lfmData?.listeners,
-                subscribers = pageData.subscribers ?: lfmData?.listeners,
+                subscribers = pageData.subscribers,
                 similarArtists = pageData.similarArtists.ifEmpty { lfmData?.similarArtists.orEmpty() },
             )
             }
